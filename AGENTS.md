@@ -16,7 +16,8 @@ Business model: fair source (FSL-1.1-MIT), paid binaries. Free tier that already
 - Cargo workspace:
   - root package `furet` (`src/lib.rs` root component `App`, `src/main.rs` desktop runner): UI only.
   - `crates/furet-core`: UI-free core (listing, sorting, later search index and file ops). No nsh dependency, so it stays portable and testable with `cargo test`.
-  - Platform integrations (file icons, Quick Look, drag out, trash put-back...) go in their own crate behind `#[cfg(target_os = ...)]`, using the `objc2` crates on macOS.
+  - Platform integrations (file icons, Quick Look, drag out, trash put-back...) go in their own crate behind `#[cfg(target_os = ...)]`, using the `objc2` crates on macOS. `crates/furet-macos`: AppKit views registered as nsh native components (`furet.icon`, `furet.row`, `furet.quicklook`) through `#[native_components(macos)]` in `src/lib.rs`; `src/main.rs` passes the same function to `set_components` for `cargo run`.
+- `FURET_DIR` sets the folder the app opens (default: home).
 - Bundle id `app.furet` (domain furet.app).
 
 ## Commands
@@ -26,6 +27,8 @@ cargo test --workspace         # core unit tests
 nsh check                      # cargo check of the app
 nsh test nsh.json --trace      # headless mount of the root: what it renders and commit timings
 nsh package --target macos     # .app in .nsh/out/
+cargo run --release -p furet-core --example bench_list -- <dir>               # listing and sort timings
+FURET_BENCH_DIR=<dir> cargo test --release --test large_folder -- --nocapture  # headless UI timings over a big folder
 ```
 
 `nsh run` rebuilds and restarts on change, like a dev server: don't start it, Joris runs it.

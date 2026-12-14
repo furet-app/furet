@@ -6,7 +6,7 @@ license-file = "LICENSE"
 publish = false
 
 [workspace]
-members = ["crates/furet-core"]
+members = ["crates/furet-core", "crates/furet-macos"]
 
 [workspace.package]
 edition = "2024"
@@ -16,12 +16,19 @@ furet-core = { path = "crates/furet-core" }
 nsh-core = "0.9.0"
 nsh-base = "0.9.0"
 env_logger = "0.11"
+log = "0.4"
+serde_json = "1"
+
+[dev-dependencies]
+nsh-engine = "0.9.0"
+nsh-testing = "0.9.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.9.0", default-features = false, features = ["svg", "net"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["svg"] }
+furet-macos = { path = "crates/furet-macos" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["svg", "net"] }
