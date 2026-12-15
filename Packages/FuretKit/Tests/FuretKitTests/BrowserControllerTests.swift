@@ -1,4 +1,5 @@
 import Foundation
+import FuretCore
 import Testing
 
 @testable import FuretKit
@@ -24,8 +25,8 @@ final class TempFolder {
 }
 
 struct BrowserControllerTests {
-  private func browser(_ folder: TempFolder) async -> BrowserController {
-    let browser = BrowserController(options: LaunchOptions(directory: folder.path))
+  private func browser(_ folder: TempFolder) async throws -> BrowserController {
+    let browser = BrowserController(options: LaunchOptions(directory: folder.path), store: try Store.inMemory())
     _ = browser.view
     await browser.load(folder.path)
     return browser
@@ -37,13 +38,13 @@ struct BrowserControllerTests {
 
   @Test func listsFoldersFirstThenNaturalOrder() async throws {
     let folder = try TempFolder(files: ["file10.txt": 1, "file2.txt": 1], folders: ["zeta"])
-    let browser = await browser(folder)
+    let browser = try await browser(folder)
     #expect(names(browser) == ["zeta", "file2.txt", "file10.txt"])
   }
 
   @Test func sortKeepsTheSelection() async throws {
     let folder = try TempFolder(files: ["a.txt": 5, "b.txt": 1, "c.txt": 3], folders: ["sub"])
-    let browser = await browser(folder)
+    let browser = try await browser(folder)
     browser.table.selectRowIndexes([1, 3], byExtendingSelection: false)
     let selected = browser.selectedPaths
     #expect(selected.map { ($0 as NSString).lastPathComponent } == ["a.txt", "c.txt"])
@@ -57,7 +58,7 @@ struct BrowserControllerTests {
 
   @Test func goingUpSelectsTheFolderWeCameFrom() async throws {
     let folder = try TempFolder(files: ["a.txt": 1], folders: ["inner", "other"])
-    let browser = await browser(folder)
+    let browser = try await browser(folder)
     let inner = folder.path + "/inner"
     await browser.load(inner)
     #expect(browser.table.numberOfRows == 0)
@@ -65,5 +66,44 @@ struct BrowserControllerTests {
     await browser.load(folder.path, select: inner)
 
     #expect(browser.selectedPaths.map { ($0 as NSString).lastPathComponent } == ["inner"])
+  }
+
+  @Test func eachFolderKeepsItsSort() async throws {
+    let folder = try TempFolder(files: ["a.txt": 5, "b.txt": 1], folders: ["inner"])
+    try Data(count: 1).write(to: URL(fileURLWithPath: folder.path + "/inner/z.txt"))
+    let browser = try await browser(folder)
+    await browser.resort(.size, ascending: false)
+
+    await browser.load(folder.path + "/inner")
+    #expect(browser.sortKey == .name && browser.ascending)
+    #expect(browser.table.sortDescriptors.first?.key == Column.name.rawValue)
+
+    await browser.load(folder.path)
+    #expect(browser.sortKey == .size && !browser.ascending)
+    #expect(browser.table.sortDescriptors.first?.key == Column.size.rawValue)
+    #expect(names(browser) == ["inner", "a.txt", "b.txt"])
+  }
+
+  @Test func theDefaultSortAppliesToFoldersWithoutTheirOwn() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1], folders: ["inner"])
+    let browser = try await browser(folder)
+    await browser.resort(.kind, ascending: true)
+    browser.useSortAsDefault()
+
+    await browser.load(folder.path + "/inner")
+
+    #expect(browser.sortKey == .kind)
+  }
+}
+
+struct StateFileTests {
+  @Test func createsItsFolderAndRemembersAcrossLaunches() throws {
+    let folder = try TempFolder(files: [:])
+    let options = LaunchOptions(directory: folder.path, stateFile: folder.path + "/Furet/state.sqlite")
+    try options.openStore().setFolderSort(dir: "/a", sort: FolderSort(key: .size, ascending: false))
+
+    let reopened = options.openStore()
+
+    #expect(try reopened.folderSort(dir: "/a") == FolderSort(key: .size, ascending: false))
   }
 }

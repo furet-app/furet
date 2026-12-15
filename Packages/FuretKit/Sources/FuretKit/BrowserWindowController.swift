@@ -11,7 +11,7 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
   let sidebar = SidebarController()
 
   public init(options: LaunchOptions) {
-    browser = BrowserController(options: options)
+    browser = BrowserController(options: options, store: options.openStore())
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

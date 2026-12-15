@@ -1,7 +1,8 @@
-//! Furet's UI-free core: directory listing, sorting and file operations, later
-//! the search index. Shared by every platform's UI.
+//! Furet's UI-free core: directory listing, sorting, file operations and what is
+//! remembered between launches, later the search index. Shared by every platform's UI.
 
 pub mod ops;
+pub mod store;
 
 use std::cmp::Ordering;
 use std::fs;
@@ -53,6 +54,21 @@ pub struct Sort {
   pub key: SortKey,
   pub direction: SortDirection,
   pub dirs_first: bool,
+}
+
+impl Sort {
+  /// Folders first, like Finder.
+  pub fn by(key: SortKey, ascending: bool) -> Self {
+    Self {
+      key,
+      direction: if ascending {
+        SortDirection::Ascending
+      } else {
+        SortDirection::Descending
+      },
+      dirs_first: true,
+    }
+  }
 }
 
 impl Default for Sort {

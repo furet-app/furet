@@ -20,7 +20,13 @@ let package = Package(
     // furet-core's static library and C header, built by scripts/build-core.sh.
     .binaryTarget(name: "FuretFFI", path: "FuretFFI.xcframework"),
     // UniFFI's generated Swift bindings over FuretFFI, also written by scripts/build-core.sh.
-    .target(name: "FuretCore", dependencies: ["FuretFFI"], swiftSettings: concurrency),
+    .target(
+      name: "FuretCore",
+      dependencies: ["FuretFFI"],
+      swiftSettings: concurrency,
+      // furet-core's store uses the system SQLite.
+      linkerSettings: [.linkedLibrary("sqlite3")]
+    ),
     .target(
       name: "FuretKit",
       dependencies: ["FuretCore"],

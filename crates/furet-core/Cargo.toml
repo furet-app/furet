@@ -6,6 +6,11 @@ license-file = "../../LICENSE"
 publish = false
 
 [dependencies]
+rusqlite = "0.44"
+
+# macOS and Linux ship SQLite; Windows does not.
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -71,6 +71,9 @@ final class BrowserController: NSViewController {
   }
   private var reloadDeferred = false
   let options: LaunchOptions
+  let store: Store
+  /// Set while the header shows a folder's sort, which must not sort it again.
+  private var showingSort = false
 
   let undoStack = UndoManager()
   override var undoManager: UndoManager? { undoStack }
@@ -84,8 +87,9 @@ final class BrowserController: NSViewController {
   /// Follows every folder change: the window title, the sidebar and the toolbar.
   var didNavigate: ((String) -> Void)?
 
-  init(options: LaunchOptions) {
+  init(options: LaunchOptions, store: Store) {
     self.options = options
+    self.store = store
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -199,13 +203,15 @@ final class BrowserController: NSViewController {
   /// or else the folder we came from when it is listed (going up or back).
   @discardableResult
   func load(_ dir: String, select: String? = nil) async -> Bool {
+    let dir = (dir as NSString).standardizingPath
     let previous = listing?.dir()
-    let (key, ascending, showHidden) = (sortKey, self.ascending, self.showHidden)
+    let (store, showHidden) = (store, self.showHidden)
     let started = ContinuousClock.now
     let result = await Task.detached {
       Result {
-        let listing = try Listing.open(dir: dir, key: key, ascending: ascending, showHidden: showHidden)
-        return (listing, Self.availableCapacity(dir))
+        let sort = (try? store.folderSort(dir: dir)) ?? FolderSort(key: .name, ascending: true)
+        let listing = try Listing.open(dir: dir, key: sort.key, ascending: sort.ascending, showHidden: showHidden)
+        return (listing, sort, Self.availableCapacity(dir))
       }
     }.value
     let opened = ContinuousClock.now - started
@@ -217,10 +223,11 @@ final class BrowserController: NSViewController {
         detail: FileOperations.message(error)
       )
       return false
-    case .success(let (listing, available)):
+    case .success(let (listing, sort, available)):
       let shown = ContinuousClock.now
       sortGeneration += 1
       self.available = available
+      showSort(sort)
       show(listing)
       if let index = listing.indicesOf(paths: [select ?? previous].compactMap { $0 }).first {
         table.selectRowIndexes([Int(index)], byExtendingSelection: false)
@@ -238,6 +245,27 @@ final class BrowserController: NSViewController {
         )
       }
       return true
+    }
+  }
+
+  /// Puts the folder's sort in the header without sorting again.
+  private func showSort(_ sort: FolderSort) {
+    sortKey = sort.key
+    ascending = sort.ascending
+    guard let column = Column.allCases.first(where: { $0.sortKey == sort.key }) else { return }
+    showingSort = true
+    table.sortDescriptors = [NSSortDescriptor(key: column.rawValue, ascending: sort.ascending)]
+    showingSort = false
+  }
+
+  /// A header click: sorts unless the header is only showing the folder's sort.
+  func headerSortChanged(_ key: SortKey, ascending: Bool) {
+    guard !showingSort else { return }
+    Task {
+      let (core, total) = await resort(key, ascending: ascending)
+      log.info(
+        "sorted by \(String(describing: key), privacy: .public): core \(Format.ms(core), privacy: .public), total \(Format.ms(total), privacy: .public)"
+      )
     }
   }
 
@@ -298,6 +326,7 @@ final class BrowserController: NSViewController {
     guard let current = listing else { return (.zero, .zero) }
     sortKey = key
     self.ascending = ascending
+    remember(FolderSort(key: key, ascending: ascending), for: current.dir())
     sortGeneration += 1
     let generation = sortGeneration
     let started = ContinuousClock.now
@@ -307,6 +336,25 @@ final class BrowserController: NSViewController {
     replace(with: sorted, select: selectedPaths, sameRows: true)
     if let first = table.selectedRowIndexes.first { table.scrollRowToVisible(first) }
     return (core, ContinuousClock.now - started)
+  }
+
+  /// SQLite in WAL mode: a write takes tens of microseconds, fine on the main thread.
+  private func remember(_ sort: FolderSort, for dir: String) {
+    do {
+      try store.setFolderSort(dir: dir, sort: sort)
+    } catch {
+      log.error(
+        "cannot remember the sort of \(dir, privacy: .private): \(FileOperations.message(error), privacy: .public)")
+    }
+  }
+
+  /// The shown sort becomes the one of every folder that has none of its own.
+  func useSortAsDefault() {
+    do {
+      try store.setDefaultSort(sort: FolderSort(key: sortKey, ascending: ascending))
+    } catch {
+      showError(FileOperations.message(error))
+    }
   }
 
   /// Reads the folder again after a change on disk, keeping the selection and scroll position;

@@ -49,6 +49,20 @@ public enum MainMenu {
     view.addItem(
       item("Show Hidden Files", #selector(BrowserController.toggleHiddenFiles(_:)), ".", [.command, .shift]))
     view.addItem(.separator())
+    let sortBy = NSMenu()
+    view.addItem(withTitle: String(localized: "Sort By", bundle: .module), action: nil, keyEquivalent: "").submenu =
+      sortBy
+    // Finder's order and shortcuts.
+    let sorts: [(Column, String)] = [(.name, "1"), (.kind, "2"), (.modified, "5"), (.size, "6")]
+    for (column, key) in sorts {
+      let entry = NSMenuItem(title: column.title, action: #selector(BrowserController.sortBy(_:)), keyEquivalent: key)
+      entry.keyEquivalentModifierMask = [.command, .option, .control]
+      entry.representedObject = column.rawValue
+      sortBy.addItem(entry)
+    }
+    sortBy.addItem(.separator())
+    sortBy.addItem(item("Use as Default for All Folders", #selector(BrowserController.useSortAsDefault(_:))))
+    view.addItem(.separator())
     view.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
 
     let go = submenu(of: bar, String(localized: "Go", bundle: .module))

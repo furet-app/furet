@@ -3,10 +3,10 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, ops};
+use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, ops, store};
 
 uniffi::setup_scaffolding!();
 
@@ -15,9 +15,11 @@ uniffi::setup_scaffolding!();
 pub enum FuretError {
   #[error("{0}")]
   Io(#[from] std::io::Error),
+  #[error("{0}")]
+  Store(#[from] store::Error),
 }
 
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SortKey {
   Name,
   Size,
@@ -140,6 +142,60 @@ impl Listing {
   }
 }
 
+/// A folder's sort: a column and its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct FolderSort {
+  pub key: SortKey,
+  pub ascending: bool,
+}
+
+/// What Furet remembers between launches: each folder's sort and the default one.
+#[derive(uniffi::Object)]
+pub struct Store(Mutex<store::Store>);
+
+#[uniffi::export]
+impl Store {
+  /// Opens or creates the store file; its folder must exist.
+  #[uniffi::constructor]
+  pub fn open(path: String) -> Result<Arc<Self>, FuretError> {
+    Ok(Arc::new(Self(Mutex::new(store::Store::open(Path::new(&path))?))))
+  }
+
+  /// Forgets everything on close: tests and benchmarks.
+  #[uniffi::constructor]
+  pub fn in_memory() -> Result<Arc<Self>, FuretError> {
+    Ok(Arc::new(Self(Mutex::new(store::Store::in_memory()?))))
+  }
+
+  /// The folder's own sort, or the default.
+  pub fn folder_sort(&self, dir: String) -> Result<FolderSort, FuretError> {
+    Ok(folder_sort(self.lock().folder_sort(Path::new(&dir))?))
+  }
+
+  /// A sort equal to the default stores nothing: the folder then follows the default.
+  pub fn set_folder_sort(&self, dir: String, sort: FolderSort) -> Result<(), FuretError> {
+    Ok(
+      self
+        .lock()
+        .set_folder_sort(Path::new(&dir), core_sort(sort.key, sort.ascending))?,
+    )
+  }
+
+  pub fn default_sort(&self) -> Result<FolderSort, FuretError> {
+    Ok(folder_sort(self.lock().default_sort()?))
+  }
+
+  pub fn set_default_sort(&self, sort: FolderSort) -> Result<(), FuretError> {
+    Ok(self.lock().set_default_sort(core_sort(sort.key, sort.ascending))?)
+  }
+}
+
+impl Store {
+  fn lock(&self) -> std::sync::MutexGuard<'_, store::Store> {
+    self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+}
+
 /// One item a file operation handled: undo moves `destination` back, or trashes it for a copy.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Transfer {
@@ -207,19 +263,26 @@ fn string(path: &Path) -> String {
 }
 
 fn core_sort(key: SortKey, ascending: bool) -> Sort {
-  Sort {
-    key: match key {
+  Sort::by(
+    match key {
       SortKey::Name => furet_core::SortKey::Name,
       SortKey::Size => furet_core::SortKey::Size,
       SortKey::Modified => furet_core::SortKey::Modified,
       SortKey::Kind => furet_core::SortKey::Kind,
     },
-    direction: if ascending {
-      SortDirection::Ascending
-    } else {
-      SortDirection::Descending
+    ascending,
+  )
+}
+
+fn folder_sort(sort: Sort) -> FolderSort {
+  FolderSort {
+    key: match sort.key {
+      furet_core::SortKey::Name => SortKey::Name,
+      furet_core::SortKey::Size => SortKey::Size,
+      furet_core::SortKey::Modified => SortKey::Modified,
+      furet_core::SortKey::Kind => SortKey::Kind,
     },
-    dirs_first: true,
+    ascending: sort.direction == SortDirection::Ascending,
   }
 }
 
@@ -303,6 +366,24 @@ mod tests {
     assert_eq!(listing.find_prefix("a1".into()), Some(2));
     assert_eq!(listing.find_prefix("B".into()), Some(3));
     assert_eq!(listing.find_prefix("q".into()), None);
+  }
+
+  #[test]
+  fn store_remembers_folder_sorts() {
+    let store = Store::in_memory().unwrap();
+    let size = FolderSort {
+      key: SortKey::Size,
+      ascending: false,
+    };
+    store.set_folder_sort("/a".into(), size).unwrap();
+    assert_eq!(store.folder_sort("/a".into()).unwrap(), size);
+    assert_eq!(
+      store.folder_sort("/b".into()).unwrap(),
+      FolderSort {
+        key: SortKey::Name,
+        ascending: true
+      }
+    );
   }
 
   #[test]

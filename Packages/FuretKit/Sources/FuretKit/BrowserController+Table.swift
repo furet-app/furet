@@ -24,12 +24,7 @@ extension BrowserController: NSTableViewDataSource, NSTableViewDelegate {
     guard let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
       let column = Column(rawValue: key)
     else { return }
-    Task {
-      let (core, total) = await resort(column.sortKey, ascending: descriptor.ascending)
-      log.info(
-        "sorted by \(key, privacy: .public): core \(Format.ms(core), privacy: .public), total \(Format.ms(total), privacy: .public)"
-      )
-    }
+    headerSortChanged(column.sortKey, ascending: descriptor.ascending)
   }
 
   func tableViewSelectionDidChange(_ notification: Notification) {

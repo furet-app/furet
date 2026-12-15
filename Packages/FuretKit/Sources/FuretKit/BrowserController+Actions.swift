@@ -158,6 +158,17 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     toggleHiddenFiles()
   }
 
+  /// View > Sort By: a column's first-click direction, or the current one if it is already the key.
+  @objc func sortBy(_ sender: NSMenuItem) {
+    guard let column = (sender.representedObject as? String).flatMap(Column.init(rawValue:)) else { return }
+    let ascending = column.sortKey == sortKey ? self.ascending : column.defaultAscending
+    table.sortDescriptors = [NSSortDescriptor(key: column.rawValue, ascending: ascending)]
+  }
+
+  @objc func useSortAsDefault(_ sender: Any?) {
+    useSortAsDefault()
+  }
+
   @objc func goBack(_ sender: Any?) { Task { await goBack() } }
   @objc func goForward(_ sender: Any?) { Task { await goForward() } }
 
@@ -204,6 +215,12 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       return history.canGoForward
     case #selector(goToEnclosingFolder(_:)):
       return dir.map { $0 != "/" } ?? false
+    case #selector(sortBy(_:)):
+      let column = (menuItem?.representedObject as? String).flatMap(Column.init(rawValue:))
+      menuItem?.state = column?.sortKey == sortKey ? .on : .off
+      return listing != nil
+    case #selector(useSortAsDefault(_:)):
+      return listing != nil
     case #selector(toggleHiddenFiles(_:)):
       menuItem?.state = showHidden ? .on : .off
       return true

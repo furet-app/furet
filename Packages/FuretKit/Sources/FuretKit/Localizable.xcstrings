@@ -521,6 +521,16 @@
         }
       }
     },
+    "Sort By": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trier par"
+          }
+        }
+      }
+    },
     "The operation couldn't be completed.": {
       "localizations": {
         "fr": {
@@ -537,6 +547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Annuler"
+          }
+        }
+      }
+    },
+    "Use as Default for All Folders": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser par défaut pour tous les dossiers"
           }
         }
       }
