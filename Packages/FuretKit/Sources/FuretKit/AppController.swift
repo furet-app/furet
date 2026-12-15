@@ -9,6 +9,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var savePending = false
   /// Quitting: windows closing now must not empty the saved session.
   private var terminating = false
+  /// Furet > Check for Updates: the updater lives in the app target, release builds only.
+  public var checkForUpdates: (target: AnyObject, action: Selector)?
 
   public convenience init(options: LaunchOptions) {
     self.init(options: options, store: options.openStore())
@@ -21,7 +23,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   }
 
   public func applicationDidFinishLaunching(_ notification: Notification) {
-    NSApp.mainMenu = MainMenu.make()
+    NSApp.mainMenu = MainMenu.make(checkForUpdates: checkForUpdates)
     launch()
     NSApp.activate()
   }

@@ -20,6 +20,9 @@ settings:
 packages:
   FuretKit:
     path: Packages/FuretKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.11.0"
 
 targets:
   Furet:
@@ -30,12 +33,15 @@ targets:
     dependencies:
       - package: FuretKit
         products: [FuretKit]
+      - package: Sparkle
     # No App Sandbox: a file manager needs the whole disk.
     settings:
       base:
         PRODUCT_NAME: Furet
         PRODUCT_BUNDLE_IDENTIFIER: app.furet
         GENERATE_INFOPLIST_FILE: YES
+        # Sparkle's keys; the generated ones are added to it.
+        INFOPLIST_FILE: Apps/macOS/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Furet
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         INFOPLIST_KEY_NSPrincipalClass: NSApplication

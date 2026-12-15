@@ -2,11 +2,16 @@ import AppKit
 
 /// The menu bar. Browser actions travel the responder chain to the key window's BrowserController.
 public enum MainMenu {
-  public static func make() -> NSMenu {
+  public static func make(checkForUpdates: (target: AnyObject, action: Selector)? = nil) -> NSMenu {
     let bar = NSMenu()
 
     let app = submenu(of: bar, "Furet")
     app.addItem(item("About Furet", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+    if let checkForUpdates {
+      let updates = item("Check for Updates…", checkForUpdates.action)
+      updates.target = checkForUpdates.target
+      app.addItem(updates)
+    }
     app.addItem(.separator())
     let services = NSMenu()
     app.addItem(withTitle: String(localized: "Services", bundle: .module), action: nil, keyEquivalent: "").submenu =
