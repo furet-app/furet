@@ -12,7 +12,7 @@ Business model: fair source (FSL-1.1-MIT), paid binaries. Free tier that already
 
 ## Stack
 
-- Cargo workspace (`rustfmt.toml`: 120 columns):
+- Cargo workspace (`rustfmt.toml`: 2-space indent and 120 columns, like the Swift side):
   - `crates/furet-core`: UI-free core (listing, sorting, later search index and file ops). Shared by every platform's UI, testable with `cargo test`.
   - `crates/furet-ffi`: the core's UniFFI surface for Swift. A `Listing` object keeps the entries in Rust; the UI pulls only the rows it shows, sorts in place and maps a selection across a sort (`paths` / `indices_of`). The `uniffi-bindgen` binary sits behind the `bindgen` feature so the static library stays lean.
 - `scripts/build-core.sh`: builds furet-ffi as a static library (arm64 for Debug, arm64 + x86_64 for Release), generates the Swift bindings and wraps them in `Packages/FuretKit/FuretFFI.xcframework` and `Packages/FuretKit/Sources/FuretCore/FuretFFI.swift`, both gitignored. The Furet scheme runs it as a pre-build action; it only rewrites outputs that changed. Run it once by hand after cloning, before `xcodegen generate`, so the package resolves.
