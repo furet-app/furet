@@ -295,12 +295,17 @@ fn read(found: &RwLock<Vec<Candidate>>) -> std::sync::RwLockReadGuard<'_, Vec<Ca
 }
 
 fn rank(candidate: &Candidate, pattern: &Pattern) -> Option<i32> {
-  let name = &candidate.path[candidate.name_at as usize..];
+  score(&candidate.path, candidate.name_at as usize, pattern)
+}
+
+/// How well `path`, whose name starts at `name_at`, matches every atom; None if one is missing.
+pub(crate) fn score(path: &str, name_at: usize, pattern: &Pattern) -> Option<i32> {
+  let name = &path[name_at..];
   let stem = match name.rfind('.') {
     Some(dot) if dot > 0 => &name[..dot],
     _ => name,
   };
-  let folders = &candidate.path[..candidate.name_at as usize];
+  let folders = &path[..name_at];
   let several = pattern.atoms().len() > 1;
   let mut total = 0;
   for atom in pattern.atoms() {
@@ -310,7 +315,7 @@ fn rank(candidate: &Candidate, pattern: &Pattern) -> Option<i32> {
     // matches. Alone, the word finds the folder itself, not everything in it.
     let named_folder = several && folders.split('/').any(|folder| atom.equals(folder));
     let in_path = if in_name.is_none() || named_folder {
-      fuzzy::score(&candidate.path, atom).map(|score| score + if named_folder { NAME_BONUS } else { 0 })
+      fuzzy::score(path, atom).map(|score| score + if named_folder { NAME_BONUS } else { 0 })
     } else {
       None
     };
@@ -395,7 +400,7 @@ fn list(job: &Job, shared: &Shared) -> (Vec<Candidate>, Vec<Job>) {
   (candidates, jobs)
 }
 
-fn is_package(name: &str) -> bool {
+pub(crate) fn is_package(name: &str) -> bool {
   match name.rsplit_once('.') {
     Some((stem, ext)) if !stem.is_empty() => PACKAGES.iter().any(|p| p.eq_ignore_ascii_case(ext)),
     _ => false,

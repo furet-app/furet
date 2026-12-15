@@ -61,9 +61,23 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     open(targets(sender))
   }
 
+  /// ⌘-double-click opens a folder in a new tab, like Finder.
   @objc func openClicked() {
     guard table.clickedRow >= 0, let entry = row(table.clickedRow) else { return }
+    if NSApp.currentEvent?.modifierFlags.contains(.command) == true, Format.isFolder(entry), let openInNewTab {
+      openInNewTab(entry.path)
+      return
+    }
     open([entry.path])
+  }
+
+  @objc func openSelectionInNewTab(_ sender: Any?) {
+    for folder in folders(targets(sender)) { openInNewTab?(folder) }
+  }
+
+  /// The folders Furet opens among `paths`, packages left out.
+  private func folders(_ paths: [String]) -> [String] {
+    (listing?.indicesOf(paths: paths) ?? []).compactMap { row(Int($0)) }.filter(Format.isFolder).map(\.path)
   }
 
   private func open(_ paths: [String]) {
@@ -184,6 +198,25 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     Task { await navigate(to: path) }
   }
 
+  @objc func goToFolder(_ sender: Any?) {
+    guard let window = view.window else { return }
+    let here = search?.showsResults == true ? nil : listing?.dir()
+    let panel = GoToFolderController(store: store, here: here) { [weak self] destination, newTab in
+      guard let self else { return }
+      if newTab, let openInNewTab {
+        openInNewTab(destination.folder)
+      } else {
+        Task { await self.navigate(to: destination.folder, select: destination.file) }
+      }
+    }
+    panel.didClose = { [weak self, weak panel] in
+      if self?.goToFolderPanel === panel { self?.goToFolderPanel = nil }
+    }
+    goToFolderPanel?.close()
+    goToFolderPanel = panel
+    panel.show(over: window)
+  }
+
   @objc func pathClicked(_ sender: NSPathControl) {
     guard let url = sender.clickedPathItem?.url, url.path != dir else { return }
     Task { await navigate(to: url.path) }
@@ -207,6 +240,9 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       return count > 0
     case #selector(renameSelection(_:)):
       return count == 1
+    case #selector(openSelectionInNewTab(_:)):
+      let paths = (menuItem?.representedObject as? [String]) ?? selectedPaths
+      return openInNewTab != nil && !paths.isEmpty && folders(paths).count == paths.count
     case #selector(paste(_:)), #selector(pasteAndMove(_:)):
       return listing != nil && search?.showsResults != true
         && NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: nil)
@@ -263,6 +299,9 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       return
     }
     add(String(localized: "Open", bundle: .module), #selector(openSelection(_:)))
+    if openInNewTab != nil && folders(paths).count == paths.count {
+      add(String(localized: "Open in New Tab", bundle: .module), #selector(openSelectionInNewTab(_:)))
+    }
     if let openWith = openWithMenu(paths) {
       let item = menu.addItem(
         withTitle: String(localized: "Open With", bundle: .module), action: nil, keyEquivalent: "")

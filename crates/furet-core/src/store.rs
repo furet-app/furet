@@ -1,8 +1,9 @@
 //! What Furet remembers between launches, in one SQLite file: each folder's sort and the
-//! default for folders never sorted. A folder sorted like the default stores nothing, so it
-//! follows the default when that changes.
+//! default for folders never sorted, the folders visited (for Go to Folder) and the open
+//! windows and tabs. A folder sorted like the default stores nothing, so it follows the default
+//! when that changes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -10,7 +11,26 @@ use crate::{Sort, SortDirection, SortKey};
 
 pub use rusqlite::Error;
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
+/// Visited folders kept; the least recent go first.
+const MAX_VISITS: i64 = 2000;
+
+/// A folder opened `count` times, last at `last` (seconds since the Unix epoch).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Visit {
+  pub path: PathBuf,
+  pub count: u32,
+  pub last: i64,
+}
+
+/// An open window: where it is on screen (opaque to the core), its tabs' folders in order and
+/// the selected tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionWindow {
+  pub frame: String,
+  pub tabs: Vec<PathBuf>,
+  pub selected: usize,
+}
 
 pub struct Store {
   conn: Connection,
@@ -44,6 +64,28 @@ impl Store {
          CREATE TABLE setting (
            name TEXT PRIMARY KEY,
            value TEXT NOT NULL
+         ) WITHOUT ROWID;
+         COMMIT;",
+      )?;
+    }
+    if version < 2 {
+      conn.execute_batch(
+        "BEGIN;
+         CREATE TABLE visit (
+           path TEXT PRIMARY KEY,
+           count INTEGER NOT NULL,
+           last INTEGER NOT NULL
+         ) WITHOUT ROWID;
+         CREATE TABLE session_window (
+           position INTEGER PRIMARY KEY,
+           frame TEXT NOT NULL,
+           selected INTEGER NOT NULL
+         );
+         CREATE TABLE session_tab (
+           window INTEGER NOT NULL,
+           position INTEGER NOT NULL,
+           path TEXT NOT NULL,
+           PRIMARY KEY (window, position)
          ) WITHOUT ROWID;
          COMMIT;",
       )?;
@@ -106,6 +148,87 @@ impl Store {
       )?;
     }
     Ok(())
+  }
+
+  /// Counts one more visit of `dir` at `now`.
+  pub fn record_visit(&self, dir: &Path, now: i64) -> Result<(), Error> {
+    self.conn.execute(
+      "INSERT INTO visit (path, count, last) VALUES (?1, 1, ?2)
+       ON CONFLICT (path) DO UPDATE SET count = count + 1, last = excluded.last",
+      params![normalize(dir), now],
+    )?;
+    self.conn.execute(
+      "DELETE FROM visit WHERE path IN (
+         SELECT path FROM visit ORDER BY last LIMIT max(0, (SELECT count(*) FROM visit) - ?1)
+       )",
+      [MAX_VISITS],
+    )?;
+    Ok(())
+  }
+
+  pub fn visits(&self) -> Result<Vec<Visit>, Error> {
+    let mut statement = self.conn.prepare_cached("SELECT path, count, last FROM visit")?;
+    let rows = statement.query_map([], |row| {
+      Ok(Visit {
+        path: PathBuf::from(row.get::<_, String>(0)?),
+        count: row.get(1)?,
+        last: row.get(2)?,
+      })
+    })?;
+    rows.collect()
+  }
+
+  /// A visited folder that is gone.
+  pub fn forget_visit(&self, dir: &Path) -> Result<(), Error> {
+    self
+      .conn
+      .execute("DELETE FROM visit WHERE path = ?1", [normalize(dir)])?;
+    Ok(())
+  }
+
+  /// The windows saved last, frontmost first.
+  pub fn session(&self) -> Result<Vec<SessionWindow>, Error> {
+    let mut windows = self
+      .conn
+      .prepare_cached("SELECT position, frame, selected FROM session_window ORDER BY position")?;
+    let mut tabs = self
+      .conn
+      .prepare_cached("SELECT path FROM session_tab WHERE window = ?1 ORDER BY position")?;
+    let rows: Vec<(i64, String, i64)> = windows
+      .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+      .collect::<Result<_, _>>()?;
+    let mut session = Vec::with_capacity(rows.len());
+    for (position, frame, selected) in rows {
+      let tabs: Vec<PathBuf> = tabs
+        .query_map([position], |row| Ok(PathBuf::from(row.get::<_, String>(0)?)))?
+        .collect::<Result<_, _>>()?;
+      if tabs.is_empty() {
+        continue;
+      }
+      let selected = (selected.max(0) as usize).min(tabs.len() - 1);
+      session.push(SessionWindow { frame, tabs, selected });
+    }
+    Ok(session)
+  }
+
+  /// Replaces the saved windows, frontmost first.
+  pub fn save_session(&self, windows: &[SessionWindow]) -> Result<(), Error> {
+    let transaction = self.conn.unchecked_transaction()?;
+    transaction.execute("DELETE FROM session_tab", [])?;
+    transaction.execute("DELETE FROM session_window", [])?;
+    for (position, window) in windows.iter().enumerate() {
+      transaction.execute(
+        "INSERT INTO session_window (position, frame, selected) VALUES (?1, ?2, ?3)",
+        params![position as i64, window.frame, window.selected as i64],
+      )?;
+      for (index, tab) in window.tabs.iter().enumerate() {
+        transaction.execute(
+          "INSERT INTO session_tab (window, position, path) VALUES (?1, ?2, ?3)",
+          params![position as i64, index as i64, normalize(tab)],
+        )?;
+      }
+    }
+    transaction.commit()
   }
 }
 
@@ -194,6 +317,91 @@ mod tests {
 
     assert_eq!(store.folder_sort(Path::new("/a")).unwrap(), Sort::default());
     assert_eq!(store.folder_sort(Path::new("/b")).unwrap(), by(SortKey::Kind, true));
+  }
+
+  #[test]
+  fn counts_visits_and_forgets_on_request() {
+    let store = Store::in_memory().unwrap();
+    store.record_visit(Path::new("/a/"), 10).unwrap();
+    store.record_visit(Path::new("/a"), 20).unwrap();
+    store.record_visit(Path::new("/b"), 15).unwrap();
+
+    let mut visits = store.visits().unwrap();
+    visits.sort_by(|x, y| x.path.cmp(&y.path));
+    assert_eq!(
+      visits,
+      [
+        Visit {
+          path: "/a".into(),
+          count: 2,
+          last: 20
+        },
+        Visit {
+          path: "/b".into(),
+          count: 1,
+          last: 15
+        },
+      ]
+    );
+
+    store.forget_visit(Path::new("/a")).unwrap();
+    assert_eq!(store.visits().unwrap().len(), 1);
+  }
+
+  #[test]
+  fn keeps_the_most_recent_visits() {
+    let store = Store::in_memory().unwrap();
+    for i in 0..MAX_VISITS + 5 {
+      store.record_visit(Path::new(&format!("/{i}")), i).unwrap();
+    }
+    let visits = store.visits().unwrap();
+    assert_eq!(visits.len() as i64, MAX_VISITS);
+    assert!(visits.iter().all(|visit| visit.last >= 5));
+  }
+
+  #[test]
+  fn saves_windows_and_tabs_in_order() {
+    let store = Store::in_memory().unwrap();
+    let session = vec![
+      SessionWindow {
+        frame: "front".into(),
+        tabs: vec!["/b".into(), "/a".into()],
+        selected: 1,
+      },
+      SessionWindow {
+        frame: "back".into(),
+        tabs: vec!["/c".into()],
+        selected: 0,
+      },
+    ];
+    store.save_session(&session).unwrap();
+    assert_eq!(store.session().unwrap(), session);
+
+    store.save_session(&session[1..]).unwrap();
+    assert_eq!(store.session().unwrap(), &session[1..]);
+    store.save_session(&[]).unwrap();
+    assert!(store.session().unwrap().is_empty());
+  }
+
+  #[test]
+  fn upgrades_a_first_version_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("state.sqlite");
+    {
+      let conn = Connection::open(&file).unwrap();
+      conn
+        .execute_batch(
+          "CREATE TABLE folder_sort (path TEXT PRIMARY KEY, key TEXT NOT NULL, ascending INTEGER NOT NULL) WITHOUT ROWID;
+           CREATE TABLE setting (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+           INSERT INTO folder_sort VALUES ('/a', 'size', 0);
+           PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    let store = Store::open(&file).unwrap();
+    assert_eq!(store.folder_sort(Path::new("/a")).unwrap(), by(SortKey::Size, false));
+    store.record_visit(Path::new("/a"), 1).unwrap();
+    assert_eq!(store.visits().unwrap().len(), 1);
   }
 
   #[test]

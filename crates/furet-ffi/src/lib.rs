@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, ops, search, store};
+use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, jump, ops, search, store};
 
 uniffi::setup_scaffolding!();
 
@@ -221,7 +221,16 @@ pub struct FolderSort {
   pub ascending: bool,
 }
 
-/// What Furet remembers between launches: each folder's sort and the default one.
+/// An open window: its frame as AppKit describes it, its tabs' folders and the selected tab.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionWindow {
+  pub frame: String,
+  pub tabs: Vec<String>,
+  pub selected: u32,
+}
+
+/// What Furet remembers between launches: each folder's sort and the default one, the folders
+/// visited and the open windows.
 #[derive(uniffi::Object)]
 pub struct Store(Mutex<store::Store>);
 
@@ -259,6 +268,84 @@ impl Store {
 
   pub fn set_default_sort(&self, sort: FolderSort) -> Result<(), FuretError> {
     Ok(self.lock().set_default_sort(core_sort(sort.key, sort.ascending))?)
+  }
+
+  /// A folder opened: Go to Folder ranks it by frecency.
+  pub fn record_visit(&self, dir: String) -> Result<(), FuretError> {
+    Ok(self.lock().record_visit(Path::new(&dir), now())?)
+  }
+
+  /// Folders for Go to Folder, best first. A query typed as a path ("/", "~") completes it;
+  /// any other query ranks the folders visited, `places` and the folders in `here`.
+  /// Visited folders that are gone are forgotten.
+  pub fn jump(
+    &self,
+    query: String,
+    here: Option<String>,
+    places: Vec<String>,
+    home: String,
+    limit: u32,
+  ) -> Vec<String> {
+    let limit = limit as usize;
+    if let Some(completions) = jump::complete(query.trim_start(), Path::new(&home)) {
+      return completions.iter().take(limit).map(|path| string(path)).collect();
+    }
+    let visits = self.lock().visits().unwrap_or_default();
+    let now = now();
+    let mut candidates: Vec<jump::Candidate> = visits
+      .into_iter()
+      .map(|visit| jump::Candidate {
+        frecency: jump::frecency(visit.count, visit.last, now),
+        path: visit.path,
+      })
+      .collect();
+    let others = places.into_iter().map(PathBuf::from).chain(
+      here
+        .iter()
+        .flat_map(|dir| jump::subfolders(Path::new(dir), false))
+        .map(|(_, path)| path),
+    );
+    candidates.extend(others.map(|path| jump::Candidate { path, frecency: 0.0 }));
+    let mut found = Vec::with_capacity(limit);
+    for path in jump::rank(&query, candidates) {
+      if found.len() == limit {
+        break;
+      }
+      if path.is_dir() {
+        found.push(string(&path));
+      } else {
+        let _ = self.lock().forget_visit(&path);
+      }
+    }
+    found
+  }
+
+  /// The windows saved last, frontmost first.
+  pub fn session(&self) -> Result<Vec<SessionWindow>, FuretError> {
+    Ok(
+      self
+        .lock()
+        .session()?
+        .into_iter()
+        .map(|window| SessionWindow {
+          frame: window.frame,
+          tabs: window.tabs.iter().map(|tab| string(tab)).collect(),
+          selected: window.selected as u32,
+        })
+        .collect(),
+    )
+  }
+
+  pub fn save_session(&self, windows: Vec<SessionWindow>) -> Result<(), FuretError> {
+    let windows: Vec<store::SessionWindow> = windows
+      .into_iter()
+      .map(|window| store::SessionWindow {
+        frame: window.frame,
+        tabs: paths(window.tabs),
+        selected: window.selected as usize,
+      })
+      .collect();
+    Ok(self.lock().save_session(&windows)?)
   }
 }
 
@@ -332,6 +419,12 @@ fn paths(paths: Vec<String>) -> Vec<PathBuf> {
 
 fn string(path: &Path) -> String {
   path.to_string_lossy().into_owned()
+}
+
+fn now() -> i64 {
+  SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
 fn core_sort(key: SortKey, ascending: bool) -> Sort {
@@ -470,6 +563,41 @@ mod tests {
     assert_eq!(results.listing.dir(), dir.path().to_string_lossy());
     let by_size = results.listing.sorted(SortKey::Size, false);
     assert_eq!(names(&by_size), ["A9.md", "a10.md"]);
+  }
+
+  #[test]
+  fn jump_ranks_visits_and_forgets_missing_folders() {
+    let (dir, _) = listing();
+    let root = dir.path().to_string_lossy().into_owned();
+    let store = Store::in_memory().unwrap();
+    store.record_visit(format!("{root}/zdir")).unwrap();
+    store.record_visit("/nonexistent/furet-zdir".into()).unwrap();
+
+    assert_eq!(
+      store.jump("zdir".into(), None, vec![], "/".into(), 5),
+      [format!("{root}/zdir")]
+    );
+    assert_eq!(store.lock().visits().unwrap().len(), 1);
+    assert_eq!(
+      store.jump("".into(), Some(root.clone()), vec![root.clone()], "/".into(), 5),
+      [format!("{root}/zdir"), root.clone()]
+    );
+    assert_eq!(
+      store.jump(format!("{root}/z"), None, vec![], "/".into(), 5),
+      [format!("{root}/zdir")]
+    );
+  }
+
+  #[test]
+  fn session_round_trips() {
+    let store = Store::in_memory().unwrap();
+    let session = vec![SessionWindow {
+      frame: "0 0 800 600".into(),
+      tabs: vec!["/a".into(), "/b".into()],
+      selected: 1,
+    }];
+    store.save_session(session.clone()).unwrap();
+    assert_eq!(store.session().unwrap(), session);
   }
 
   #[test]

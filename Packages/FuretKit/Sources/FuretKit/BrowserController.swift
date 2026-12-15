@@ -95,6 +95,10 @@ final class BrowserController: NSViewController {
 
   /// Follows every folder change: the window title, the sidebar and the toolbar.
   var didNavigate: ((String) -> Void)?
+  /// Opens a folder in a new tab of this window.
+  var openInNewTab: ((String) -> Void)?
+  /// Go to Folder, while it shows.
+  var goToFolderPanel: GoToFolderController?
 
   init(options: LaunchOptions, store: Store) {
     self.options = options
@@ -181,10 +185,11 @@ final class BrowserController: NSViewController {
     table.draggingDestinationFeedbackStyle = .regular
   }
 
-  /// Opens the launch folder, then runs the snapshot or benchmark it asked for.
-  func start() {
+  /// Opens `dir`; the launch window then runs the search, snapshot or benchmark asked for.
+  func start(at dir: String, launchTasks: Bool = false) {
     Task {
-      await navigate(to: options.directory)
+      await navigate(to: dir)
+      guard launchTasks else { return }
       if let query = options.search { await Bench.search(self, query, timed: options.bench != nil) }
       if let snapshot = options.snapshot { Snapshot.take(of: self, to: snapshot) }
       if let mode = options.bench { Bench(browser: self, mode: mode).start() }
@@ -196,9 +201,19 @@ final class BrowserController: NSViewController {
   /// Opens `dir` as a new step in the history.
   func navigate(to dir: String, select: String? = nil) async {
     endSearch()
-    guard await load(dir, select: select) else { return }
-    history.visit(dir)
-    didNavigate?(dir)
+    guard await load(dir, select: select), let shown = listing?.dir() else { return }
+    history.visit(shown)
+    recordVisit(shown)
+    didNavigate?(shown)
+  }
+
+  /// Go to Folder ranks folders by how often and how recently they were opened from here.
+  private func recordVisit(_ dir: String) {
+    do {
+      try store.recordVisit(dir: dir)
+    } catch {
+      log.error("cannot record a visit: \(FileOperations.message(error), privacy: .public)")
+    }
   }
 
   func goBack() async {

@@ -3,8 +3,8 @@ import FuretCore
 
 /// What the app was launched with: environment variables for development and benchmarks.
 public struct LaunchOptions: Sendable {
-  /// `FURET_DIR`: the folder to open, home by default.
-  public var directory: String
+  /// `FURET_DIR`: the only folder to open. Without it, the windows of last time open again, or home.
+  public var directory: String?
   /// `FURET_BENCH=1` scrolls and sorts by itself, prints timings and quits; `FURET_BENCH=sort` only sorts.
   public var bench: Bench.Mode?
   /// `FURET_SNAPSHOT=<png>` captures the window once it settled, then quits.
@@ -12,11 +12,11 @@ public struct LaunchOptions: Sendable {
   /// `FURET_SEARCH=<query>` types a search once the folder is open: with `FURET_BENCH`, times
   /// the walk and each keystroke; with `FURET_SNAPSHOT`, captures the results.
   public var search: String?
-  /// Where folder sorts are remembered; nil remembers nothing past this run.
+  /// Where folder sorts, visits and windows are remembered; nil remembers nothing past this run.
   public var stateFile: String?
 
   public init(
-    directory: String,
+    directory: String? = nil,
     bench: Bench.Mode? = nil,
     snapshot: String? = nil,
     search: String? = nil,
@@ -41,7 +41,7 @@ public struct LaunchOptions: Sendable {
       )
       .path : nil
     return LaunchOptions(
-      directory: env["FURET_DIR"] ?? FileManager.default.homeDirectoryForCurrentUser.path,
+      directory: env["FURET_DIR"],
       bench: bench,
       snapshot: snapshot,
       search: env["FURET_SEARCH"],

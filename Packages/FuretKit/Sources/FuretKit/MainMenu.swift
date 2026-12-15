@@ -20,9 +20,13 @@ public enum MainMenu {
     app.addItem(item("Quit Furet", #selector(NSApplication.terminate(_:)), "q"))
 
     let file = submenu(of: bar, String(localized: "File", bundle: .module))
+    file.addItem(item("New Window", #selector(AppController.newWindow(_:)), "n"))
+    file.addItem(item("New Tab", #selector(NSResponder.newWindowForTab(_:)), "t"))
     file.addItem(item("New Folder", #selector(BrowserController.newFolder(_:)), "n", [.command, .shift]))
     file.addItem(.separator())
     file.addItem(item("Open", #selector(BrowserController.openSelection(_:)), "o"))
+    file.addItem(
+      item("Open in New Tab", #selector(BrowserController.openSelectionInNewTab(_:)), "o", [.command, .control]))
     file.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w"))
     file.addItem(.separator())
     file.addItem(item("Rename", #selector(BrowserController.renameSelection(_:))))
@@ -73,6 +77,8 @@ public enum MainMenu {
     go.addItem(
       item("Enclosing Folder", #selector(BrowserController.goToEnclosingFolder(_:)), arrow(NSUpArrowFunctionKey)))
     go.addItem(item("Open Selection", #selector(BrowserController.openSelection(_:)), arrow(NSDownArrowFunctionKey)))
+    go.addItem(.separator())
+    go.addItem(item("Go to Folder…", #selector(BrowserController.goToFolder(_:)), "g", [.command, .shift]))
     go.addItem(.separator())
     let shortcuts: [Place: (String, NSEvent.ModifierFlags)] = [
       .home: ("h", [.command, .shift]),

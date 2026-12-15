@@ -6,13 +6,21 @@ extension NSToolbarItem.Identifier {
   static let search = NSToolbarItem.Identifier("search")
 }
 
-/// A browser window: the sidebar and one folder, with back and forward in the toolbar.
-public final class BrowserWindowController: NSWindowController, NSToolbarDelegate {
+/// A browser window, or one tab of a window: the sidebar and one folder, with back, forward
+/// and search in the toolbar.
+final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
   let browser: BrowserController
   let sidebar = SidebarController()
+  private weak var app: AppController?
+  private let initialDirectory: String
 
-  public init(options: LaunchOptions) {
-    browser = BrowserController(options: options, store: options.openStore())
+  /// The folder shown, or the one being opened.
+  var directory: String { browser.history.current ?? initialDirectory }
+
+  init(app: AppController, directory: String, launchTasks: Bool = false) {
+    self.app = app
+    initialDirectory = directory
+    browser = BrowserController(options: app.options, store: app.store)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -36,8 +44,11 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
     window.toolbar = toolbar
     window.toolbarStyle = .unified
     window.setContentSize(NSSize(width: 1100, height: 700))
-    window.center()
-    windowFrameAutosaveName = "Browser"
+    window.tabbingIdentifier = "Browser"
+    // Furet saves its windows itself (AppController), also when Xcode kills it.
+    window.isRestorable = false
+    window.isReleasedWhenClosed = false
+    window.delegate = self
 
     sidebar.didSelect = { [weak browser] path in
       guard let browser else { return }
@@ -48,21 +59,47 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
       let name = FileManager.default.displayName(atPath: path)
       self?.browser.searchItem?.searchField.placeholderString = String(localized: "Search “\(name)”", bundle: .module)
       self?.window?.toolbar?.validateVisibleItems()
+      self?.app?.scheduleSave()
     }
-    browser.start()
+    browser.openInNewTab = { [weak self] path in
+      guard let self else { return }
+      self.app?.openTab(at: path, nextTo: self)
+    }
+    browser.start(at: directory, launchTasks: launchTasks)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
-  public override func showWindow(_ sender: Any?) {
+  override func showWindow(_ sender: Any?) {
     super.showWindow(sender)
     window?.makeFirstResponder(browser.table)
   }
 
   /// Browser actions also work while the sidebar has focus.
-  public override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
+  override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
     browser.responds(to: action) ? browser : super.supplementalTarget(forAction: action, sender: sender)
+  }
+
+  /// File > New Tab and the tab bar's + button: the same folder, in a tab after this one.
+  @objc override func newWindowForTab(_ sender: Any?) {
+    app?.openTab(at: directory, nextTo: self)
+  }
+
+  // MARK: Window
+
+  func windowWillClose(_ notification: Notification) {
+    browser.goToFolderPanel?.close()
+    app?.windowWillClose(self)
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) { app?.scheduleSave() }
+  func windowDidMove(_ notification: Notification) { app?.scheduleSave() }
+  func windowDidEndLiveResize(_ notification: Notification) { app?.scheduleSave() }
+
+  /// Zoom and tiling resize without a live resize.
+  func windowDidResize(_ notification: Notification) {
+    if window?.inLiveResize == false { app?.scheduleSave() }
   }
 
   // MARK: Toolbar
@@ -85,15 +122,15 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
     return item
   }
 
-  public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+  func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [.toggleSidebar, .sidebarTrackingSeparator, .back, .forward, .flexibleSpace, .search]
   }
 
-  public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     toolbarDefaultItemIdentifiers(toolbar) + [.flexibleSpace, .space]
   }
 
-  public func toolbar(
+  func toolbar(
     _ toolbar: NSToolbar,
     itemForItemIdentifier identifier: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool

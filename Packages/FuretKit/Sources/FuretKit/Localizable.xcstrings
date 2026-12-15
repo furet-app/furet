@@ -341,6 +341,26 @@
         }
       }
     },
+    "Go to Folder": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller au dossier"
+          }
+        }
+      }
+    },
+    "Go to Folder…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller au dossier…"
+          }
+        }
+      }
+    },
     "Help": {
       "localizations": {
         "fr": {
@@ -461,6 +481,26 @@
         }
       }
     },
+    "New Tab": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvel onglet"
+          }
+        }
+      }
+    },
+    "New Window": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelle fenêtre"
+          }
+        }
+      }
+    },
     "Open": {
       "localizations": {
         "fr": {
@@ -487,6 +527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrir avec"
+          }
+        }
+      }
+    },
+    "Open in New Tab": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir dans un nouvel onglet"
           }
         }
       }
