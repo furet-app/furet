@@ -26,7 +26,10 @@ public struct LaunchOptions: Sendable {
     // Benchmarks and snapshots sort on their own: they must not change what the user's folders remember.
     let stateFile =
       bench == nil && snapshot == nil
-      ? URL.applicationSupportDirectory.appending(components: "Furet", "state.sqlite").path : nil
+      ? URL.applicationSupportDirectory.appending(
+        components: Bundle.main.bundleIdentifier ?? "app.furet", "state.sqlite"
+      )
+      .path : nil
     return LaunchOptions(
       directory: env["FURET_DIR"] ?? FileManager.default.homeDirectoryForCurrentUser.path,
       bench: bench,

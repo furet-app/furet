@@ -41,6 +41,11 @@ targets:
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         ENABLE_HARDENED_RUNTIME: YES
+      # Debug builds are a separate app: their own defaults, state folder and privacy permissions.
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.furet.dev
+          INFOPLIST_KEY_CFBundleDisplayName: Furet Dev
     scheme:
       testTargets:
         - package: FuretKit/FuretKitTests
