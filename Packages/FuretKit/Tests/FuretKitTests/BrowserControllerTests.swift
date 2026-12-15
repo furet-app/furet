@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+
+@testable import FuretKit
+
+/// A throwaway folder: files with a given size in bytes, and subfolders.
+final class TempFolder {
+  let path: String
+
+  init(files: [String: Int], folders: [String] = []) throws {
+    path =
+      FileManager.default.temporaryDirectory
+      .appendingPathComponent("furet-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+    for (name, size) in files {
+      try Data(count: size).write(to: URL(fileURLWithPath: path).appendingPathComponent(name))
+    }
+    for name in folders {
+      try FileManager.default.createDirectory(atPath: path + "/" + name, withIntermediateDirectories: false)
+    }
+  }
+
+  deinit { try? FileManager.default.removeItem(atPath: path) }
+}
+
+struct BrowserControllerTests {
+  private func browser(_ folder: TempFolder) async -> BrowserController {
+    let browser = BrowserController(options: LaunchOptions(directory: folder.path))
+    _ = browser.view
+    await browser.load(folder.path)
+    return browser
+  }
+
+  private func names(_ browser: BrowserController) -> [String] {
+    (0..<browser.table.numberOfRows).compactMap { browser.row($0)?.name }
+  }
+
+  @Test func listsFoldersFirstThenNaturalOrder() async throws {
+    let folder = try TempFolder(files: ["file10.txt": 1, "file2.txt": 1], folders: ["zeta"])
+    let browser = await browser(folder)
+    #expect(names(browser) == ["zeta", "file2.txt", "file10.txt"])
+  }
+
+  @Test func sortKeepsTheSelection() async throws {
+    let folder = try TempFolder(files: ["a.txt": 5, "b.txt": 1, "c.txt": 3], folders: ["sub"])
+    let browser = await browser(folder)
+    browser.table.selectRowIndexes([1, 3], byExtendingSelection: false)
+    let selected = browser.selectedPaths
+    #expect(selected.map { ($0 as NSString).lastPathComponent } == ["a.txt", "c.txt"])
+
+    browser.resort(.size, ascending: false)
+
+    #expect(names(browser) == ["sub", "a.txt", "c.txt", "b.txt"])
+    #expect(browser.selectedPaths == selected)
+    #expect(browser.table.selectedRowIndexes == [1, 2])
+  }
+
+  @Test func goingUpSelectsTheFolderWeCameFrom() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1], folders: ["inner", "other"])
+    let browser = await browser(folder)
+    let inner = folder.path + "/inner"
+    await browser.load(inner)
+    #expect(browser.table.numberOfRows == 0)
+
+    await browser.load(folder.path, select: inner)
+
+    #expect(browser.selectedPaths.map { ($0 as NSString).lastPathComponent } == ["inner"])
+  }
+}

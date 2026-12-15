@@ -2,14 +2,17 @@
 
 A fast file manager for macOS (Linux and Windows later): fuzzy search scoped to where you are, and one sort per folder that stays put whatever the view.
 
-Built in Rust with [Native Shell](https://nsh.dev).
+A Rust core (`crates/furet-core`) under a native UI per platform: Swift/AppKit on macOS.
 
 ## Development
 
+Needs Xcode, Rust (`rustup target add x86_64-apple-darwin` for universal Release builds) and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
 ```sh
-cargo test --workspace     # core tests
-nsh run                    # run the app, rebuilds on change
-nsh package --target macos # build Furet.app into .nsh/out/
+cargo test --workspace     # Rust core
+scripts/build-core.sh      # Rust static library + Swift bindings, once after cloning
+xcodegen generate          # Furet.xcodeproj from project.yml
+open Furet.xcodeproj       # the Furet scheme rebuilds the core before each build
 ```
 
 ## License

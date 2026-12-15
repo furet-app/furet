@@ -53,7 +53,11 @@ pub struct Sort {
 
 impl Default for Sort {
     fn default() -> Self {
-        Self { key: SortKey::Name, direction: SortDirection::Ascending, dirs_first: true }
+        Self {
+            key: SortKey::Name,
+            direction: SortDirection::Ascending,
+            dirs_first: true,
+        }
     }
 }
 
@@ -193,7 +197,14 @@ mod tests {
         sort(&mut entries, Sort::default());
         assert_eq!(names(&entries), ["zdir", "a9.md", "a10.md", "b.txt"]);
 
-        sort(&mut entries, Sort { key: SortKey::Size, direction: SortDirection::Descending, dirs_first: false });
+        sort(
+            &mut entries,
+            Sort {
+                key: SortKey::Size,
+                direction: SortDirection::Descending,
+                dirs_first: false,
+            },
+        );
         assert_eq!(names(&entries), ["b.txt", "a9.md", "a10.md", "zdir"]);
 
         let all = read_dir(dir.path(), ListOptions { show_hidden: true }).unwrap();

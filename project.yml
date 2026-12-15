@@ -1,0 +1,51 @@
+name: Furet
+options:
+  bundleIdPrefix: app.furet
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: V3N3ZQ3643
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  FuretKit:
+    path: Packages/FuretKit
+
+targets:
+  Furet:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/macOS
+    dependencies:
+      - package: FuretKit
+        products: [FuretKit]
+    # No App Sandbox: a file manager needs the whole disk.
+    settings:
+      base:
+        PRODUCT_NAME: Furet
+        PRODUCT_BUNDLE_IDENTIFIER: app.furet
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Furet
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        ENABLE_HARDENED_RUNTIME: YES
+    scheme:
+      testTargets:
+        - package: FuretKit/FuretKitTests
+      # Rebuilds furet-core's static library and Swift bindings when the Rust code changed.
+      preActions:
+        - name: Build furet-core
+          script: '"${PROJECT_DIR}/scripts/build-core.sh"'
+          settingsTarget: Furet

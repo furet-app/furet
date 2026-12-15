@@ -15,7 +15,14 @@ fn main() {
         for key in [SortKey::Name, SortKey::Size, SortKey::Modified, SortKey::Kind] {
             for direction in [SortDirection::Ascending, SortDirection::Descending] {
                 let start = Instant::now();
-                furet_core::sort(&mut entries, Sort { key, direction, dirs_first: true });
+                furet_core::sort(
+                    &mut entries,
+                    Sort {
+                        key,
+                        direction,
+                        dirs_first: true,
+                    },
+                );
                 if direction == SortDirection::Ascending {
                     print!(", {key:?} {:?}", start.elapsed());
                 }
