@@ -23,7 +23,7 @@ Business model: fair source (FSL-1.1-MIT), paid binaries. Free tier that already
   - Typing more letters only re-checks the previous hits and the items found since (`Narrowing`).
 - Go to Folder (`jump.rs`): folders visited (counted on every navigation), the standard places and the shown folder's subfolders, ranked by the search's match score plus frecency (zoxide's: visit count weighted by the last visit's age, 8 points per doubling). A query starting with "/" or "~" completes the path instead: the folder itself, then its parent's subfolders matching the last component. Packages are never suggested.
 - SQLite: the system library on macOS and Linux (the `FuretCore` target links `sqlite3`), bundled only on Windows, which has none. Bundling it would add ~3 MB to the universal binary.
-- macOS app, laid out like scovia:
+- macOS app:
   - `project.yml`: XcodeGen spec, the source of truth for the Xcode project. `Furet.xcodeproj` is generated and gitignored: run `xcodegen generate` after cloning, after every change to `project.yml` and after adding or removing a file under `Apps/`. Never edit the project in Xcode's UI.
   - `Apps/macOS`: thin app target `Furet`: creates the `AppController` and, in Release builds only, Sparkle's updater (Furet > Check for Updates; `Info.plist` holds the feed URL and the public EdDSA key). Bundle id `app.furet`; Debug builds are `app.furet.dev`, shown as "Furet Dev", so they never share defaults, state or privacy permissions with an installed Furet; automatic signing on team `V3N3ZQ3643`, hardened runtime, no App Sandbox).
   - `Packages/FuretKit`: local package. `FuretFFI` (binary target), `FuretCore` (generated bindings), `FuretKit` (the AppKit UI), test target `FuretKitTests` (Swift Testing, also run by the Furet scheme). In `FuretKit`:
@@ -62,10 +62,3 @@ scripts/release.sh [--publish]                                           # signe
 ```
 
 Joris runs the app himself: build it, but don't launch it to try things by hand (the bench and snapshot modes, which quit on their own, are fine).
-
-## References
-
-- `../scovia`: Joris's other native Mac app, the reference for the XcodeGen and local package layout.
-- The dropped nsh prototype, for reference: this repo's history (commit 7e4e8fc).
-- `../strata-files`: MIT Swift/AppKit file manager (instant search, folder sizes, dual pane). Inspiration, code reusable with attribution.
-- `../spacedrive`: Rust core with SQLite FTS5 index, BLAKE3 content ids, file watchers. README says Apache-2.0 since 2026-03-24 but the site says FSL: check the license before copying any code.
