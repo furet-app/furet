@@ -1,9 +1,8 @@
 import AppKit
 import FuretCore
-import Quartz
 import os
 
-private let log = Logger(subsystem: "app.furet", category: "browser")
+let log = Logger(subsystem: "app.furet", category: "browser")
 
 enum Column: String, CaseIterable {
   case name, size, modified, kind
@@ -19,10 +18,10 @@ enum Column: String, CaseIterable {
 
   var width: CGFloat {
     switch self {
-    case .name: 420
+    case .name: 380
     case .size: 90
     case .modified: 170
-    case .kind: 200
+    case .kind: 180
     }
   }
 
@@ -43,15 +42,47 @@ enum Column: String, CaseIterable {
 final class BrowserController: NSViewController {
   let table = FileTableView()
   let scrollView = NSScrollView()
-  private let pathLabel = NSTextField(labelWithString: "")
+  let pathControl = NSPathControl()
   private let statusLabel = NSTextField(labelWithString: "")
 
   private(set) var listing: Listing?
-  private var sortKey = SortKey.name
-  private var ascending = true
+  private(set) var sortKey = SortKey.name
+  private(set) var ascending = true
+  private(set) var showHidden = false
+  private(set) var history = History()
   private var rowCache: [Int: Row] = [:]
-  private var previewPaths: [String] = []
-  private let options: LaunchOptions
+  private var available: Int64?
+  private var watcher: FolderWatcher?
+  private var sortGeneration = 0
+  private var reloading = false
+  private var reloadAgain = false
+  private var pendingSelection: [String]?
+  private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+  var previewPaths: [String] = []
+  /// The row being renamed in place, and its name before editing.
+  /// Reloads wait while it is set: a reload would take the field being edited away.
+  var renaming: (path: String, name: String)? {
+    didSet {
+      if renaming == nil && reloadDeferred {
+        reloadDeferred = false
+        requestReload()
+      }
+    }
+  }
+  private var reloadDeferred = false
+  let options: LaunchOptions
+
+  let undoStack = UndoManager()
+  override var undoManager: UndoManager? { undoStack }
+  private(set) lazy var operations: FileOperations = {
+    let operations = FileOperations(undoManager: undoStack)
+    operations.didChange = { [weak self] select in self?.requestReload(select: select) }
+    operations.didFail = { [weak self] message in self?.showError(message) }
+    return operations
+  }()
+
+  /// Follows every folder change: the window title, the sidebar and the toolbar.
+  var didNavigate: ((String) -> Void)?
 
   init(options: LaunchOptions) {
     self.options = options
@@ -62,35 +93,26 @@ final class BrowserController: NSViewController {
   required init?(coder: NSCoder) { fatalError() }
 
   override func loadView() {
-    let back = NSButton(
-      image: NSImage(
-        systemSymbolName: "chevron.left",
-        accessibilityDescription: String(localized: "Enclosing Folder", bundle: .module)
-      )!,
-      target: self,
-      action: #selector(goToParent)
-    )
-    back.bezelStyle = .accessoryBarAction
-    back.toolTip = String(localized: "Enclosing Folder", bundle: .module)
-    pathLabel.lineBreakMode = .byTruncatingHead
-    pathLabel.font = .systemFont(ofSize: 13, weight: .medium)
-    let toolbar = NSStackView(views: [back, pathLabel])
-    toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-
     configureTable()
     scrollView.documentView = table
     scrollView.hasVerticalScroller = true
     scrollView.autohidesScrollers = true
 
-    statusLabel.font = .systemFont(ofSize: 11)
+    pathControl.pathStyle = .standard
+    pathControl.controlSize = .small
+    pathControl.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+    pathControl.target = self
+    pathControl.action = #selector(pathClicked)
+    pathControl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     statusLabel.textColor = .secondaryLabelColor
     statusLabel.lineBreakMode = .byTruncatingTail
-    statusLabel.alignment = .center
-    statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    let statusBar = NSStackView(views: [statusLabel])
-    statusBar.edgeInsets = NSEdgeInsets(top: 4, left: 12, bottom: 6, right: 12)
+    statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+    let bottomBar = NSStackView(views: [pathControl, statusLabel])
+    bottomBar.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 4, right: 12)
+    bottomBar.spacing = 12
 
-    let stack = NSStackView(views: [toolbar, scrollView, statusBar])
+    let stack = NSStackView(views: [scrollView, bottomBar])
     stack.orientation = .vertical
     stack.spacing = 0
     stack.alignment = .leading
@@ -105,7 +127,7 @@ final class BrowserController: NSViewController {
       stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       stack.topAnchor.constraint(equalTo: root.topAnchor),
       stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-      root.widthAnchor.constraint(greaterThanOrEqualToConstant: 600),
+      root.widthAnchor.constraint(greaterThanOrEqualToConstant: 500),
       root.heightAnchor.constraint(greaterThanOrEqualToConstant: 300),
     ])
     view = root
@@ -135,44 +157,76 @@ final class BrowserController: NSViewController {
     table.target = self
     table.doubleAction = #selector(openClicked)
     table.browser = self
+    table.menu = NSMenu()
+    table.menu?.delegate = self
     table.registerForDraggedTypes([.fileURL])
     table.setDraggingSourceOperationMask([.copy, .move, .link, .generic], forLocal: false)
-    table.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
+    table.setDraggingSourceOperationMask([.copy, .move, .link, .generic], forLocal: true)
     table.draggingDestinationFeedbackStyle = .regular
   }
 
   /// Opens the launch folder, then runs the snapshot or benchmark it asked for.
   func start() {
     Task {
-      await load(options.directory)
+      await navigate(to: options.directory)
       if let snapshot = options.snapshot { Snapshot.take(of: self, to: snapshot) }
       if let mode = options.bench { Bench(browser: self, mode: mode).start() }
     }
   }
 
-  // MARK: Listing
+  // MARK: Navigation
 
-  /// Reads and sorts `dir` off the main thread, then shows it; `select` is a path to select, if listed.
-  func load(_ dir: String, select: String? = nil) async {
-    let key = sortKey
-    let ascending = ascending
+  /// Opens `dir` as a new step in the history.
+  func navigate(to dir: String, select: String? = nil) async {
+    guard await load(dir, select: select) else { return }
+    history.visit(dir)
+    didNavigate?(dir)
+  }
+
+  func goBack() async {
+    guard let target = history.back.last, await load(target) else { return }
+    history.goBack()
+    didNavigate?(target)
+  }
+
+  func goForward() async {
+    guard let target = history.forward.last, await load(target) else { return }
+    history.goForward()
+    didNavigate?(target)
+  }
+
+  /// Reads and sorts `dir` off the main thread, then shows it and watches it. Selects `select`,
+  /// or else the folder we came from when it is listed (going up or back).
+  @discardableResult
+  func load(_ dir: String, select: String? = nil) async -> Bool {
+    let previous = listing?.dir()
+    let (key, ascending, showHidden) = (sortKey, self.ascending, self.showHidden)
     let started = ContinuousClock.now
     let result = await Task.detached {
-      Result { try Listing.open(dir: dir, key: key, ascending: ascending, showHidden: false) }
+      Result {
+        let listing = try Listing.open(dir: dir, key: key, ascending: ascending, showHidden: showHidden)
+        return (listing, Self.availableCapacity(dir))
+      }
     }.value
     let opened = ContinuousClock.now - started
     switch result {
     case .failure(let error):
-      log.error("cannot open \(dir, privacy: .private): \(error, privacy: .public)")
-      setStatus(String(localized: "Couldn't open “\((dir as NSString).lastPathComponent)”", bundle: .module))
-      NSSound.beep()
-    case .success(let listing):
+      log.error("cannot open \(dir, privacy: .private): \(FileOperations.message(error), privacy: .public)")
+      showError(
+        String(localized: "Couldn't open “\(FileManager.default.displayName(atPath: dir))”", bundle: .module),
+        detail: FileOperations.message(error)
+      )
+      return false
+    case .success(let (listing, available)):
       let shown = ContinuousClock.now
+      sortGeneration += 1
+      self.available = available
       show(listing)
-      if let select, let index = listing.indicesOf(paths: [select]).first {
+      if let index = listing.indicesOf(paths: [select ?? previous].compactMap { $0 }).first {
         table.selectRowIndexes([Int(index)], byExtendingSelection: false)
         table.scrollRowToVisible(Int(index))
       }
+      watch(dir)
       view.layoutSubtreeIfNeeded()
       let display = ContinuousClock.now - shown
       log.info(
@@ -183,6 +237,7 @@ final class BrowserController: NSViewController {
           "BENCH open: read + sort \(Format.ms(opened)), reload + layout \(Format.ms(display)), \(listing.len()) entries"
         )
       }
+      return true
     }
   }
 
@@ -190,14 +245,39 @@ final class BrowserController: NSViewController {
     self.listing = listing
     rowCache.removeAll()
     let dir = listing.dir()
-    pathLabel.stringValue = dir
     view.window?.title = FileManager.default.displayName(atPath: dir)
     view.window?.representedURL = URL(fileURLWithPath: dir)
+    pathControl.url = URL(fileURLWithPath: dir)
     table.reloadData()
     table.scrollRowToVisible(0)
     updateStatus()
     refreshPreview()
   }
+
+  private func watch(_ dir: String) {
+    guard watcher?.path != (dir as NSString).standardizingPath else { return }
+    watcher = FolderWatcher(path: dir) { [weak self] change in
+      switch change {
+      case .content: self?.requestReload()
+      case .folder: self?.folderVanishedOrMoved()
+      }
+    }
+  }
+
+  /// The shown folder was moved or deleted: fall back to its nearest existing ancestor.
+  private func folderVanishedOrMoved() {
+    guard var dir = listing?.dir() else { return }
+    if FileManager.default.fileExists(atPath: dir) {
+      requestReload()
+      return
+    }
+    while !FileManager.default.fileExists(atPath: dir) && dir != "/" {
+      dir = (dir as NSString).deletingLastPathComponent
+    }
+    Task { await navigate(to: dir) }
+  }
+
+  // MARK: Rows
 
   func row(_ index: Int) -> Row? {
     if let row = rowCache[index] { return row }
@@ -207,26 +287,96 @@ final class BrowserController: NSViewController {
     return row
   }
 
-  /// Sorts in Rust and keeps the selection, like Finder. Returns the core sort time and the total.
+  var selectedPaths: [String] {
+    listing?.paths(indices: table.selectedRowIndexes.map { UInt64($0) }) ?? []
+  }
+
+  /// Sorts off the main thread and keeps the selection, like Finder. The last request wins.
+  /// Returns the core sort time and the total.
   @discardableResult
-  func resort(_ key: SortKey, ascending: Bool) -> (core: Duration, total: Duration) {
-    guard let listing else { return (.zero, .zero) }
+  func resort(_ key: SortKey, ascending: Bool) async -> (core: Duration, total: Duration) {
+    guard let current = listing else { return (.zero, .zero) }
     sortKey = key
     self.ascending = ascending
+    sortGeneration += 1
+    let generation = sortGeneration
     let started = ContinuousClock.now
-    let selected = selectedPaths
-    listing.sort(key: key, ascending: ascending)
+    let sorted = await Task.detached { current.sorted(key: key, ascending: ascending) }.value
     let core = ContinuousClock.now - started
-    rowCache.removeAll()
-    refillRealizedRows()
-    let indices = listing.indicesOf(paths: selected).map { Int($0) }
-    table.selectRowIndexes(IndexSet(indices), byExtendingSelection: false)
-    if let first = indices.first { table.scrollRowToVisible(first) }
+    guard generation == sortGeneration, listing === current else { return (core, core) }
+    replace(with: sorted, select: selectedPaths, sameRows: true)
+    if let first = table.selectedRowIndexes.first { table.scrollRowToVisible(first) }
     return (core, ContinuousClock.now - started)
   }
 
-  /// Same row count after a sort: refill the row views AppKit already holds
-  /// (visible and prepared ones) instead of reloadData, which rebuilds them all.
+  /// Reads the folder again after a change on disk, keeping the selection and scroll position;
+  /// `select` replaces the selection (what an operation just created). Requests coalesce.
+  func requestReload(select: [String]? = nil) {
+    if let select { pendingSelection = select }
+    if renaming != nil {
+      reloadDeferred = true
+      return
+    }
+    if reloading {
+      reloadAgain = true
+      return
+    }
+    reloading = true
+    Task {
+      repeat {
+        reloadAgain = false
+        let select = pendingSelection
+        pendingSelection = nil
+        await reload(select: select)
+      } while reloadAgain
+      reloading = false
+      for waiter in settledWaiters { waiter.resume() }
+      settledWaiters.removeAll()
+    }
+  }
+
+  /// Returns once pending reloads are done, so what an operation created is in the table.
+  func settled() async {
+    guard reloading else { return }
+    await withCheckedContinuation { settledWaiters.append($0) }
+  }
+
+  private func reload(select: [String]?) async {
+    guard let current = listing else { return }
+    let dir = current.dir()
+    let (key, ascending, showHidden) = (sortKey, self.ascending, self.showHidden)
+    let result = await Task.detached {
+      (try? Listing.open(dir: dir, key: key, ascending: ascending, showHidden: showHidden), Self.availableCapacity(dir))
+    }.value
+    guard listing === current, let fresh = result.0 else { return }
+    sortGeneration += 1
+    available = result.1
+    let origin = scrollView.contentView.bounds.origin
+    replace(with: fresh, select: select ?? selectedPaths, sameRows: false)
+    if let select, !select.isEmpty, let first = table.selectedRowIndexes.first {
+      table.scrollRowToVisible(first)
+    } else {
+      scrollView.contentView.scroll(to: origin)
+      scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+  }
+
+  private func replace(with listing: Listing, select: [String], sameRows: Bool) {
+    self.listing = listing
+    rowCache.removeAll()
+    if sameRows {
+      refillRealizedRows()
+    } else {
+      table.reloadData()
+    }
+    let indices = listing.indicesOf(paths: select).map { Int($0) }
+    table.selectRowIndexes(IndexSet(indices), byExtendingSelection: false)
+    updateStatus()
+    refreshPreview()
+  }
+
+  /// Same rows after a sort: refill the row views AppKit already holds (visible and
+  /// prepared ones) instead of reloadData, which rebuilds them all.
   private func refillRealizedRows() {
     table.enumerateAvailableRowViews { rowView, index in
       guard let entry = row(index) else { return }
@@ -236,112 +386,7 @@ final class BrowserController: NSViewController {
     }
   }
 
-  var selectedPaths: [String] {
-    listing?.paths(indices: table.selectedRowIndexes.map { UInt64($0) }) ?? []
-  }
-
-  // MARK: Actions
-
-  @objc func goToParent() {
-    guard let dir = listing?.dir() else { return }
-    let parent = (dir as NSString).deletingLastPathComponent
-    if parent != dir { Task { await load(parent, select: dir) } }
-  }
-
-  @objc private func openClicked() {
-    guard table.clickedRow >= 0 else { return }
-    open(rows: [table.clickedRow])
-  }
-
-  func openSelection() { open(rows: Array(table.selectedRowIndexes)) }
-
-  private func open(rows: [Int]) {
-    let entries = rows.compactMap(row)
-    if entries.count == 1, let entry = entries.first, Format.isFolder(entry) {
-      Task { await load(entry.path) }
-      return
-    }
-    for entry in entries { NSWorkspace.shared.open(URL(fileURLWithPath: entry.path)) }
-  }
-
-  // MARK: Status
-
-  private func updateStatus() {
-    let total = Int(listing?.len() ?? 0)
-    let selected = table.numberOfSelectedRows
-    statusLabel.stringValue =
-      selected > 0
-      ? String(localized: "\(selected) of \(total) selected", bundle: .module)
-      : String(localized: "\(total) items", bundle: .module)
-  }
-
-  /// A transient message in the status bar, until the selection changes.
-  func setStatus(_ text: String) { statusLabel.stringValue = text }
-
-  // MARK: Quick Look
-
-  func toggleQuickLook() {
-    guard let panel = QLPreviewPanel.shared() else { return }
-    if QLPreviewPanel.sharedPreviewPanelExists() && panel.isVisible {
-      panel.orderOut(nil)
-    } else {
-      panel.makeKeyAndOrderFront(nil)
-    }
-  }
-
-  private func refreshPreview() {
-    guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible,
-      panel.dataSource === self
-    else { return }
-    previewPaths = selectedPaths
-    panel.reloadData()
-  }
-
-  // QLPreviewPanelController is an NSObject category, so these are nonisolated;
-  // AppKit only calls them on the main thread.
-  nonisolated override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
-
-  nonisolated override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-    let panel = panel!
-    MainActor.assumeIsolated {
-      previewPaths = selectedPaths
-      panel.dataSource = self
-      panel.delegate = self
-      panel.reloadData()
-    }
-  }
-
-  nonisolated override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-    let panel = panel!
-    MainActor.assumeIsolated {
-      panel.dataSource = nil
-      panel.delegate = nil
-    }
-  }
-}
-
-// MARK: - Table
-
-extension BrowserController: NSTableViewDataSource, NSTableViewDelegate {
-  func numberOfRows(in tableView: NSTableView) -> Int {
-    Int(listing?.len() ?? 0)
-  }
-
-  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row index: Int) -> NSView? {
-    guard let tableColumn, let column = Column(rawValue: tableColumn.identifier.rawValue), let entry = row(index)
-    else { return nil }
-    let cell =
-      tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? NSTableCellView
-      ?? FileCell(
-        identifier: tableColumn.identifier,
-        withIcon: column == .name,
-        alignment: column == .size ? .right : .left
-      )
-    fill(cell, column, entry)
-    return cell
-  }
-
-  private func fill(_ cell: NSTableCellView, _ column: Column, _ entry: Row) {
+  func fill(_ cell: NSTableCellView, _ column: Column, _ entry: Row) {
     cell.objectValue = entry.path
     switch column {
     case .name:
@@ -358,124 +403,41 @@ extension BrowserController: NSTableViewDataSource, NSTableViewDelegate {
     }
   }
 
-  func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-    guard let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
-      let column = Column(rawValue: key)
-    else { return }
-    let (core, total) = resort(column.sortKey, ascending: descriptor.ascending)
-    log.info(
-      "sorted by \(key, privacy: .public): core \(Format.ms(core), privacy: .public), total \(Format.ms(total), privacy: .public)"
-    )
+  func toggleHiddenFiles() {
+    showHidden.toggle()
+    requestReload()
   }
 
-  func tableViewSelectionDidChange(_ notification: Notification) {
-    updateStatus()
-    refreshPreview()
-  }
+  // MARK: Status
 
-  func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row index: Int) -> String? {
-    row(index)?.name
-  }
-
-  func tableView(
-    _ tableView: NSTableView,
-    nextTypeSelectMatchFromRow startRow: Int,
-    toRow endRow: Int,
-    for searchString: String
-  ) -> Int {
-    listing?.findPrefix(prefix: searchString).map { Int($0) } ?? -1
-  }
-
-  // MARK: Drag out
-
-  func tableView(_ tableView: NSTableView, pasteboardWriterForRow index: Int) -> (any NSPasteboardWriting)? {
-    row(index).map { NSURL(fileURLWithPath: $0.path) }
-  }
-
-  func tableView(
-    _ tableView: NSTableView,
-    draggingSession session: NSDraggingSession,
-    endedAt screenPoint: NSPoint,
-    operation: NSDragOperation
-  ) {
-    // The destination (Finder) performs a move itself: the folder changed under us.
-    if operation.contains(.move), let dir = listing?.dir() {
-      let selected = selectedPaths.first
-      Task { await load(dir, select: selected) }
+  func updateStatus() {
+    let total = Int(listing?.len() ?? 0)
+    let selected = table.numberOfSelectedRows
+    var text =
+      selected > 0
+      ? String(localized: "\(selected) of \(total) selected", bundle: .module)
+      : String(localized: "\(total) items", bundle: .module)
+    if let available {
+      text += String(localized: ", \(Format.size(UInt64(max(0, available)))) available", bundle: .module)
     }
+    statusLabel.stringValue = text
   }
 
-  // MARK: Drop in
-
-  func tableView(
-    _ tableView: NSTableView,
-    validateDrop info: any NSDraggingInfo,
-    proposedRow index: Int,
-    proposedDropOperation dropOperation: NSTableView.DropOperation
-  ) -> NSDragOperation {
-    let target: String
-    if dropOperation == .on, let entry = row(index), Format.isFolder(entry) {
-      target = entry.path
+  func showError(_ message: String, detail: String? = nil) {
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText =
+      detail == nil ? String(localized: "The operation couldn't be completed.", bundle: .module) : message
+    alert.informativeText = detail ?? message
+    if let window = view.window {
+      alert.beginSheetModal(for: window)
     } else {
-      // Anywhere else in the list means the folder shown.
-      tableView.setDropRow(-1, dropOperation: .on)
-      guard let dir = listing?.dir() else { return [] }
-      target = dir
-    }
-    return DropRules.operation(for: info, into: target)
-  }
-
-  func tableView(
-    _ tableView: NSTableView,
-    acceptDrop info: any NSDraggingInfo,
-    row index: Int,
-    dropOperation: NSTableView.DropOperation
-  ) -> Bool {
-    guard let target = index >= 0 ? row(index)?.path : listing?.dir() else { return false }
-    let operation = DropRules.operation(for: info, into: target)
-    let count = DropRules.urls(info).count
-    let name = FileManager.default.displayName(atPath: target)
-    // File operations land in furet-core next; until then the drop is only reported.
-    setStatus(
-      String(
-        localized: "Not done yet: \(Format.operation(operation)) \(count) items into “\(name)”",
-        bundle: .module
-      )
-    )
-    return true
-  }
-}
-
-// MARK: - Quick Look panel
-
-extension BrowserController: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
-  nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
-    MainActor.assumeIsolated { previewPaths.count }
-  }
-
-  nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-    MainActor.assumeIsolated { NSURL(fileURLWithPath: previewPaths[index]) }
-  }
-
-  /// Up and down in the panel move the table's selection, like Finder.
-  nonisolated func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-    guard event.type == .keyDown, [KeyCode.down, KeyCode.up].contains(event.keyCode) else { return false }
-    nonisolated(unsafe) let event = event!
-    return MainActor.assumeIsolated {
-      table.keyDown(with: event)
-      return true
+      log.error("\(alert.messageText, privacy: .public) \(alert.informativeText, privacy: .public)")
     }
   }
 
-  /// Zooms the panel out of the row's icon.
-  nonisolated func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: (any QLPreviewItem)!) -> NSRect {
-    let path = item.previewItemURL?.path
-    return MainActor.assumeIsolated {
-      guard let path, let index = listing?.indicesOf(paths: [path]).first,
-        let cell = table.view(atColumn: 0, row: Int(index), makeIfNecessary: false) as? NSTableCellView,
-        let icon = cell.imageView, let window = table.window
-      else { return .zero }
-      return window.convertToScreen(icon.convert(icon.bounds, to: nil))
-    }
+  nonisolated private static func availableCapacity(_ dir: String) -> Int64? {
+    let values = try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+    return values?.volumeAvailableCapacityForImportantUsage
   }
 }

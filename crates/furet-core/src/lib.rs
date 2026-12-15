@@ -1,5 +1,7 @@
-//! Furet's UI-free core: directory listing, sorting, and later the search
-//! index and file operations. Shared by every platform's UI.
+//! Furet's UI-free core: directory listing, sorting and file operations, later
+//! the search index. Shared by every platform's UI.
+
+pub mod ops;
 
 use std::cmp::Ordering;
 use std::fs;
@@ -21,6 +23,8 @@ pub struct Entry {
   pub kind: EntryKind,
   pub size: u64,
   pub modified: Option<SystemTime>,
+  /// Lowercased, empty when there is none: computed once for sorting by kind.
+  pub extension: String,
 }
 
 impl Entry {
@@ -87,6 +91,7 @@ pub fn read_dir(path: &Path, options: ListOptions) -> io::Result<Vec<Entry>> {
       EntryKind::File
     };
     entries.push(Entry {
+      extension: extension(&name),
       name,
       path: dirent.path(),
       kind,
@@ -98,25 +103,28 @@ pub fn read_dir(path: &Path, options: ListOptions) -> io::Result<Vec<Entry>> {
 }
 
 pub fn sort(entries: &mut [Entry], sort: Sort) {
-  entries.sort_by(|a, b| {
-    if sort.dirs_first {
-      let dirs = (b.kind == EntryKind::Dir).cmp(&(a.kind == EntryKind::Dir));
-      if dirs != Ordering::Equal {
-        return dirs;
-      }
+  entries.sort_by(|a, b| compare(a, b, sort));
+}
+
+/// The order `sort` puts entries in: lets a caller sort indices instead of moving entries.
+pub fn compare(a: &Entry, b: &Entry, sort: Sort) -> Ordering {
+  if sort.dirs_first {
+    let dirs = (b.kind == EntryKind::Dir).cmp(&(a.kind == EntryKind::Dir));
+    if dirs != Ordering::Equal {
+      return dirs;
     }
-    let ordering = match sort.key {
-      SortKey::Name => Ordering::Equal,
-      SortKey::Size => a.size.cmp(&b.size),
-      SortKey::Modified => a.modified.cmp(&b.modified),
-      SortKey::Kind => extension(&a.name).cmp(&extension(&b.name)),
-    }
-    .then_with(|| natural_cmp(&a.name, &b.name));
-    match sort.direction {
-      SortDirection::Ascending => ordering,
-      SortDirection::Descending => ordering.reverse(),
-    }
-  });
+  }
+  let ordering = match sort.key {
+    SortKey::Name => Ordering::Equal,
+    SortKey::Size => a.size.cmp(&b.size),
+    SortKey::Modified => a.modified.cmp(&b.modified),
+    SortKey::Kind => a.extension.cmp(&b.extension),
+  }
+  .then_with(|| natural_cmp(&a.name, &b.name));
+  match sort.direction {
+    SortDirection::Ascending => ordering,
+    SortDirection::Descending => ordering.reverse(),
+  }
 }
 
 fn extension(name: &str) -> String {
@@ -127,46 +135,42 @@ fn extension(name: &str) -> String {
 }
 
 /// Case-insensitive comparison where digit runs compare by value ("file2" < "file10"), like Finder.
+/// Allocation-free: it runs ~1.7 million times to sort 100k names.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-  let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+  let (mut a, mut b) = (a, b);
   loop {
-    match (a.peek().copied(), b.peek().copied()) {
-      (None, None) => return Ordering::Equal,
-      (None, Some(_)) => return Ordering::Less,
-      (Some(_), None) => return Ordering::Greater,
-      (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-        let na = take_digits(&mut a);
-        let nb = take_digits(&mut b);
-        let na_trim = na.trim_start_matches('0');
-        let nb_trim = nb.trim_start_matches('0');
-        let ordering = na_trim
-          .len()
-          .cmp(&nb_trim.len())
-          .then_with(|| na_trim.cmp(nb_trim))
-          .then_with(|| na.len().cmp(&nb.len()));
-        if ordering != Ordering::Equal {
-          return ordering;
-        }
+    let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
+      return a.is_empty().cmp(&b.is_empty()).reverse();
+    };
+    if x.is_ascii_digit() && y.is_ascii_digit() {
+      let (da, rest_a) = split_digits(a);
+      let (db, rest_b) = split_digits(b);
+      let (ta, tb) = (da.trim_start_matches('0'), db.trim_start_matches('0'));
+      let ordering = ta
+        .len()
+        .cmp(&tb.len())
+        .then_with(|| ta.cmp(tb))
+        .then_with(|| da.len().cmp(&db.len()));
+      if ordering != Ordering::Equal {
+        return ordering;
       }
-      (Some(x), Some(y)) => {
-        let ordering = x.to_lowercase().cmp(y.to_lowercase());
-        if ordering != Ordering::Equal {
-          return ordering;
-        }
-        a.next();
-        b.next();
-      }
+      (a, b) = (rest_a, rest_b);
+      continue;
     }
+    let ordering = if x.is_ascii() && y.is_ascii() {
+      x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase())
+    } else {
+      x.to_lowercase().cmp(y.to_lowercase())
+    };
+    if ordering != Ordering::Equal {
+      return ordering;
+    }
+    (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
   }
 }
 
-fn take_digits(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
-  let mut digits = String::new();
-  while let Some(c) = chars.peek().copied().filter(char::is_ascii_digit) {
-    digits.push(c);
-    chars.next();
-  }
-  digits
+fn split_digits(s: &str) -> (&str, &str) {
+  s.split_at(s.bytes().position(|c| !c.is_ascii_digit()).unwrap_or(s.len()))
 }
 
 #[cfg(test)]
@@ -179,9 +183,34 @@ mod tests {
 
   #[test]
   fn natural_order() {
-    let mut list = vec!["file10", "File2", "file1", "file02"];
+    let mut list = vec![
+      "file10",
+      "File2",
+      "file1",
+      "file02",
+      "file",
+      "éa",
+      "Eb",
+      "file1a",
+      "file1.txt",
+    ];
     list.sort_by(|a, b| natural_cmp(a, b));
-    assert_eq!(list, ["file1", "File2", "file02", "file10"]);
+    assert_eq!(
+      list,
+      [
+        "Eb",
+        "file",
+        "file1",
+        "file1.txt",
+        "file1a",
+        "File2",
+        "file02",
+        "file10",
+        "éa"
+      ]
+    );
+    assert_eq!(natural_cmp("a", "A"), Ordering::Equal);
+    assert_eq!(natural_cmp("", "a"), Ordering::Less);
   }
 
   #[test]

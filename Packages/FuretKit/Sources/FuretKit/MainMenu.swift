@@ -1,0 +1,111 @@
+import AppKit
+
+/// The menu bar. Browser actions travel the responder chain to the key window's BrowserController.
+public enum MainMenu {
+  public static func make() -> NSMenu {
+    let bar = NSMenu()
+
+    let app = submenu(of: bar, "Furet")
+    app.addItem(item("About Furet", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+    app.addItem(.separator())
+    let services = NSMenu()
+    app.addItem(withTitle: String(localized: "Services", bundle: .module), action: nil, keyEquivalent: "").submenu =
+      services
+    NSApp.servicesMenu = services
+    app.addItem(.separator())
+    app.addItem(item("Hide Furet", #selector(NSApplication.hide(_:)), "h"))
+    app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
+    app.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
+    app.addItem(.separator())
+    app.addItem(item("Quit Furet", #selector(NSApplication.terminate(_:)), "q"))
+
+    let file = submenu(of: bar, String(localized: "File", bundle: .module))
+    file.addItem(item("New Folder", #selector(BrowserController.newFolder(_:)), "n", [.command, .shift]))
+    file.addItem(.separator())
+    file.addItem(item("Open", #selector(BrowserController.openSelection(_:)), "o"))
+    file.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w"))
+    file.addItem(.separator())
+    file.addItem(item("Rename", #selector(BrowserController.renameSelection(_:))))
+    file.addItem(item("Duplicate", #selector(BrowserController.duplicateSelection(_:)), "d"))
+    file.addItem(item("Make Alias", #selector(BrowserController.makeAlias(_:)), "a", [.command, .control]))
+    file.addItem(item("Quick Look", #selector(BrowserController.quickLook(_:)), "y"))
+    file.addItem(item("Reveal in Finder", #selector(BrowserController.revealInFinder(_:)), "r"))
+    file.addItem(.separator())
+    file.addItem(item("Move to Trash", #selector(BrowserController.moveToTrash(_:)), "\u{8}"))
+
+    let edit = submenu(of: bar, String(localized: "Edit", bundle: .module))
+    edit.addItem(item("Undo", #selector(BrowserController.undo(_:)), "z"))
+    edit.addItem(item("Redo", #selector(BrowserController.redo(_:)), "z", [.command, .shift]))
+    edit.addItem(.separator())
+    edit.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
+    edit.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
+    edit.addItem(item("Copy Path", #selector(BrowserController.copyPath(_:)), "c", [.command, .option]))
+    edit.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
+    edit.addItem(item("Move Item Here", #selector(BrowserController.pasteAndMove(_:)), "v", [.command, .option]))
+    edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+
+    let view = submenu(of: bar, String(localized: "View", bundle: .module))
+    view.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
+    view.addItem(
+      item("Show Hidden Files", #selector(BrowserController.toggleHiddenFiles(_:)), ".", [.command, .shift]))
+    view.addItem(.separator())
+    view.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
+
+    let go = submenu(of: bar, String(localized: "Go", bundle: .module))
+    go.addItem(item("Back", #selector(BrowserController.goBack(_:)), "["))
+    go.addItem(item("Forward", #selector(BrowserController.goForward(_:)), "]"))
+    go.addItem(
+      item("Enclosing Folder", #selector(BrowserController.goToEnclosingFolder(_:)), arrow(NSUpArrowFunctionKey)))
+    go.addItem(item("Open Selection", #selector(BrowserController.openSelection(_:)), arrow(NSDownArrowFunctionKey)))
+    go.addItem(.separator())
+    let shortcuts: [Place: (String, NSEvent.ModifierFlags)] = [
+      .home: ("h", [.command, .shift]),
+      .desktop: ("d", [.command, .shift]),
+      .documents: ("o", [.command, .shift]),
+      .downloads: ("l", [.command, .option]),
+      .applications: ("a", [.command, .shift]),
+    ]
+    for place in Place.allCases {
+      let (key, modifiers) = shortcuts[place] ?? ("", [])
+      let entry = NSMenuItem(
+        title: FileManager.default.displayName(atPath: place.path),
+        action: #selector(BrowserController.goToPlace(_:)),
+        keyEquivalent: key
+      )
+      entry.keyEquivalentModifierMask = modifiers
+      entry.representedObject = place.path
+      entry.image = NSImage(systemSymbolName: place.symbol, accessibilityDescription: nil)
+      go.addItem(entry)
+    }
+
+    let window = submenu(of: bar, String(localized: "Window", bundle: .module))
+    window.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
+    window.addItem(item("Zoom", #selector(NSWindow.performZoom(_:))))
+    NSApp.windowsMenu = window
+
+    let help = submenu(of: bar, String(localized: "Help", bundle: .module))
+    NSApp.helpMenu = help
+    return bar
+  }
+
+  private static func submenu(of bar: NSMenu, _ title: String) -> NSMenu {
+    let menu = NSMenu(title: title)
+    bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
+    return menu
+  }
+
+  private static func item(
+    _ title: String.LocalizationValue,
+    _ action: Selector,
+    _ key: String = "",
+    _ modifiers: NSEvent.ModifierFlags = .command
+  ) -> NSMenuItem {
+    let item = NSMenuItem(title: String(localized: title, bundle: .module), action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    return item
+  }
+
+  private static func arrow(_ key: Int) -> String {
+    String(UnicodeScalar(UInt16(key)).map(Character.init) ?? " ")
+  }
+}

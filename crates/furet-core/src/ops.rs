@@ -1,0 +1,333 @@
+//! File operations with Finder's naming: a copy into its own folder is "name copy",
+//! a clash elsewhere keeps both as "name 2". Nothing is ever overwritten.
+//!
+//! Each operation reports what it did, item by item, so the UI can undo exactly that.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transfer {
+  pub source: PathBuf,
+  pub destination: PathBuf,
+}
+
+/// What a batch did before it stopped: `error` is the failure that stopped it, if any.
+#[derive(Debug, Default)]
+pub struct Outcome {
+  pub done: Vec<Transfer>,
+  pub error: Option<io::Error>,
+}
+
+/// Copies `sources` into the folder `into`.
+pub fn copy(sources: &[PathBuf], into: &Path) -> Outcome {
+  batch(sources, into, |source, into| {
+    check_not_inside(source, into)?;
+    let duplicate = source.parent() == Some(into);
+    let destination = available_path(into, file_name(source)?, duplicate);
+    copy_recursive(source, &destination)?;
+    Ok(Some(destination))
+  })
+}
+
+/// Moves `sources` into the folder `into`; items already there are skipped.
+pub fn move_items(sources: &[PathBuf], into: &Path) -> Outcome {
+  batch(sources, into, |source, into| {
+    if source.parent() == Some(into) {
+      return Ok(None);
+    }
+    check_not_inside(source, into)?;
+    let destination = available_path(into, file_name(source)?, false);
+    move_item(source, &destination)?;
+    Ok(Some(destination))
+  })
+}
+
+/// Moves one item to an exact path, which must be free: the inverse of a move or copy, for undo.
+pub fn move_to(source: &Path, destination: &Path) -> io::Result<()> {
+  if destination.symlink_metadata().is_ok() {
+    return Err(io::Error::new(io::ErrorKind::AlreadyExists, "the destination exists"));
+  }
+  move_item(source, destination)
+}
+
+/// Renames `path` in place. A case-only change is allowed on case-insensitive volumes.
+pub fn rename(path: &Path, new_name: &str) -> io::Result<PathBuf> {
+  check_name(new_name)?;
+  let parent = path.parent().ok_or_else(|| invalid("cannot rename the root"))?;
+  let destination = parent.join(new_name);
+  if destination == path {
+    return Ok(destination);
+  }
+  if destination.symlink_metadata().is_ok() && !same_file(path, &destination) {
+    return Err(io::Error::new(
+      io::ErrorKind::AlreadyExists,
+      format!("the name “{new_name}” is already taken"),
+    ));
+  }
+  fs::rename(path, &destination)?;
+  Ok(destination)
+}
+
+/// Creates "untitled folder" in `dir`, numbered if taken.
+pub fn create_folder(dir: &Path) -> io::Result<PathBuf> {
+  let path = available_path(dir, "untitled folder", false);
+  fs::create_dir(&path)?;
+  Ok(path)
+}
+
+/// A free path for `name` in `dir`: "name copy", "name copy 2"... for a duplicate,
+/// "name 2", "name 3"... otherwise. The extension stays last ("photo copy.jpg").
+pub fn available_path(dir: &Path, name: &str, duplicate: bool) -> PathBuf {
+  let (stem, extension) = match name.rfind('.') {
+    Some(dot) if dot > 0 => name.split_at(dot),
+    _ => (name, ""),
+  };
+  let candidate = |n: u32| -> PathBuf {
+    let suffix = match (duplicate, n) {
+      (false, 1) => String::new(),
+      (false, n) => format!(" {n}"),
+      (true, 1) => " copy".to_owned(),
+      (true, n) => format!(" copy {n}"),
+    };
+    dir.join(format!("{stem}{suffix}{extension}"))
+  };
+  (1..)
+    .map(candidate)
+    .find(|path| path.symlink_metadata().is_err())
+    .expect("some numbered name is free")
+}
+
+fn batch(
+  sources: &[PathBuf],
+  into: &Path,
+  mut each: impl FnMut(&Path, &Path) -> io::Result<Option<PathBuf>>,
+) -> Outcome {
+  let mut outcome = Outcome::default();
+  for source in sources {
+    match each(source, into) {
+      Ok(Some(destination)) => outcome.done.push(Transfer {
+        source: source.clone(),
+        destination,
+      }),
+      Ok(None) => {}
+      Err(error) => {
+        outcome.error = Some(error);
+        break;
+      }
+    }
+  }
+  outcome
+}
+
+fn move_item(source: &Path, destination: &Path) -> io::Result<()> {
+  match fs::rename(source, destination) {
+    Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+      copy_recursive(source, destination)?;
+      remove_recursive(source)
+    }
+    result => result,
+  }
+}
+
+/// Copies a file, a symlink (as a link) or a whole folder. `fs::copy` keeps
+/// permissions, and on macOS clones on APFS and keeps extended attributes.
+fn copy_recursive(source: &Path, destination: &Path) -> io::Result<()> {
+  let metadata = source.symlink_metadata()?;
+  if metadata.is_symlink() {
+    symlink(&fs::read_link(source)?, destination)
+  } else if metadata.is_dir() {
+    fs::create_dir(destination)?;
+    for entry in fs::read_dir(source)? {
+      let entry = entry?;
+      copy_recursive(&entry.path(), &destination.join(entry.file_name()))?;
+    }
+    fs::set_permissions(destination, metadata.permissions())
+  } else {
+    fs::copy(source, destination).map(|_| ())
+  }
+}
+
+fn remove_recursive(path: &Path) -> io::Result<()> {
+  if path.symlink_metadata()?.is_dir() {
+    fs::remove_dir_all(path)
+  } else {
+    fs::remove_file(path)
+  }
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) -> io::Result<()> {
+  std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn symlink(target: &Path, link: &Path) -> io::Result<()> {
+  if target.is_dir() {
+    std::os::windows::fs::symlink_dir(target, link)
+  } else {
+    std::os::windows::fs::symlink_file(target, link)
+  }
+}
+
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
+  use std::os::unix::fs::MetadataExt;
+  match (a.symlink_metadata(), b.symlink_metadata()) {
+    (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+    _ => false,
+  }
+}
+
+#[cfg(not(unix))]
+fn same_file(a: &Path, b: &Path) -> bool {
+  a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+fn file_name(path: &Path) -> io::Result<&str> {
+  path
+    .file_name()
+    .and_then(|name| name.to_str())
+    .ok_or_else(|| invalid("the item has no usable name"))
+}
+
+fn check_not_inside(source: &Path, into: &Path) -> io::Result<()> {
+  if into.starts_with(source) {
+    return Err(invalid("a folder cannot go inside itself"));
+  }
+  Ok(())
+}
+
+fn check_name(name: &str) -> io::Result<()> {
+  if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) || name.len() > 255 {
+    return Err(invalid("this name is not allowed"));
+  }
+  Ok(())
+}
+
+fn invalid(message: &str) -> io::Error {
+  io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(dir)
+      .unwrap()
+      .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+      .collect();
+    names.sort();
+    names
+  }
+
+  #[test]
+  fn copy_into_its_own_folder_duplicates() {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("photo.jpg");
+    fs::write(&photo, "x").unwrap();
+    for _ in 0..2 {
+      let outcome = copy(std::slice::from_ref(&photo), dir.path());
+      assert!(outcome.error.is_none());
+    }
+    assert_eq!(names(dir.path()), ["photo copy 2.jpg", "photo copy.jpg", "photo.jpg"]);
+  }
+
+  #[test]
+  fn clashes_elsewhere_keep_both() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(a.path().join("notes.txt"), "new").unwrap();
+    fs::write(b.path().join("notes.txt"), "old").unwrap();
+    let outcome = move_items(&[a.path().join("notes.txt")], b.path());
+    assert_eq!(outcome.done[0].destination, b.path().join("notes 2.txt"));
+    assert_eq!(fs::read_to_string(b.path().join("notes.txt")).unwrap(), "old");
+    assert!(names(a.path()).is_empty());
+  }
+
+  #[test]
+  fn copies_folders_with_their_content_and_links() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let project = a.path().join("project");
+    fs::create_dir_all(project.join("src")).unwrap();
+    fs::write(project.join("src/main.rs"), "fn main() {}").unwrap();
+    symlink(Path::new("src/main.rs"), &project.join("entry")).unwrap();
+    let outcome = copy(std::slice::from_ref(&project), b.path());
+    assert!(outcome.error.is_none());
+    let copy = b.path().join("project");
+    assert_eq!(fs::read_to_string(copy.join("src/main.rs")).unwrap(), "fn main() {}");
+    assert_eq!(fs::read_link(copy.join("entry")).unwrap(), Path::new("src/main.rs"));
+  }
+
+  #[test]
+  fn a_folder_cannot_go_inside_itself_and_the_batch_reports_what_it_did() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, folder) = (dir.path().join("a.txt"), dir.path().join("folder"));
+    fs::write(&file, "").unwrap();
+    fs::create_dir_all(folder.join("inner")).unwrap();
+    let outcome = move_items(&[file.clone(), folder.clone()], &folder.join("inner"));
+    assert_eq!(outcome.done.len(), 1);
+    assert_eq!(outcome.done[0].source, file);
+    assert_eq!(outcome.error.unwrap().kind(), io::ErrorKind::InvalidInput);
+  }
+
+  #[test]
+  fn moving_into_the_same_folder_does_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "").unwrap();
+    let outcome = move_items(&[dir.path().join("a.txt")], dir.path());
+    assert!(outcome.done.is_empty() && outcome.error.is_none());
+  }
+
+  #[test]
+  fn move_to_undoes_a_move_and_refuses_to_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    fs::write(&a, "a").unwrap();
+    move_to(&a, &b).unwrap();
+    fs::write(&a, "again").unwrap();
+    assert_eq!(move_to(&b, &a).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+  }
+
+  #[test]
+  fn rename_refuses_taken_and_invalid_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    fs::write(&a, "").unwrap();
+    fs::write(&b, "").unwrap();
+    assert_eq!(rename(&a, "b.txt").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    for bad in ["", "..", "x/y"] {
+      assert_eq!(rename(&a, bad).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    }
+    assert_eq!(rename(&a, "c.txt").unwrap(), dir.path().join("c.txt"));
+  }
+
+  #[test]
+  fn rename_allows_a_case_only_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let readme = dir.path().join("readme.md");
+    fs::write(&readme, "").unwrap();
+    rename(&readme, "README.md").unwrap();
+    assert_eq!(names(dir.path()), ["README.md"]);
+  }
+
+  #[test]
+  fn new_folders_are_numbered() {
+    let dir = tempfile::tempdir().unwrap();
+    create_folder(dir.path()).unwrap();
+    create_folder(dir.path()).unwrap();
+    assert_eq!(names(dir.path()), ["untitled folder", "untitled folder 2"]);
+  }
+
+  #[test]
+  fn hidden_files_and_folders_keep_their_whole_name() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".env"), "").unwrap();
+    assert_eq!(available_path(dir.path(), ".env", true), dir.path().join(".env copy"));
+    assert_eq!(
+      available_path(dir.path(), "Furet.app", true),
+      dir.path().join("Furet copy.app")
+    );
+  }
+}

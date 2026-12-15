@@ -46,13 +46,6 @@ enum Format {
     return package
   }
 
-  static func operation(_ operation: NSDragOperation) -> String {
-    if operation.contains(.move) { return String(localized: "move", bundle: .module) }
-    if operation.contains(.copy) { return String(localized: "copy", bundle: .module) }
-    if operation.contains(.link) { return String(localized: "alias", bundle: .module) }
-    return String(localized: "none", bundle: .module)
-  }
-
   static func ms(_ duration: Duration) -> String {
     let (seconds, attoseconds) = duration.components
     return String(format: "%.1f ms", Double(seconds) * 1000 + Double(attoseconds) / 1e15)

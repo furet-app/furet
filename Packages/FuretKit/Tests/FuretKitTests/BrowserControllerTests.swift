@@ -48,7 +48,7 @@ struct BrowserControllerTests {
     let selected = browser.selectedPaths
     #expect(selected.map { ($0 as NSString).lastPathComponent } == ["a.txt", "c.txt"])
 
-    browser.resort(.size, ascending: false)
+    await browser.resort(.size, ascending: false)
 
     #expect(names(browser) == ["sub", "a.txt", "c.txt", "b.txt"])
     #expect(browser.selectedPaths == selected)

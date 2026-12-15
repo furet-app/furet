@@ -1,0 +1,325 @@
+import AppKit
+import FuretCore
+
+/// Standard places for the Go menu and the sidebar.
+enum Place: CaseIterable {
+  case home, desktop, documents, downloads, applications
+
+  var path: String {
+    let manager = FileManager.default
+    return switch self {
+    case .home: manager.homeDirectoryForCurrentUser.path
+    case .desktop: manager.urls(for: .desktopDirectory, in: .userDomainMask)[0].path
+    case .documents: manager.urls(for: .documentDirectory, in: .userDomainMask)[0].path
+    case .downloads: manager.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path
+    case .applications: "/Applications"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .home: "house"
+    case .desktop: "menubar.dock.rectangle"
+    case .documents: "doc"
+    case .downloads: "arrow.down.circle"
+    case .applications: "app.dashed"
+    }
+  }
+}
+
+/// An app offered in Open With, and what it opens.
+final class OpenWithChoice: NSObject {
+  let app: URL
+  let paths: [String]
+
+  init(app: URL, paths: [String]) {
+    self.app = app
+    self.paths = paths
+  }
+}
+
+extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfaceValidations {
+  /// What an action applies to: the items a context menu was opened on, or else the selection.
+  private func targets(_ sender: Any?) -> [String] {
+    (sender as? NSMenuItem)?.representedObject as? [String] ?? selectedPaths
+  }
+
+  private var dir: String? { listing?.dir() }
+
+  // MARK: File menu
+
+  @objc func newFolder(_ sender: Any?) {
+    guard let dir else { return }
+    Task {
+      guard let folder = await operations.newFolder(in: dir) else { return }
+      await settled()
+      beginRename(folder)
+    }
+  }
+
+  @objc func openSelection(_ sender: Any?) {
+    open(targets(sender))
+  }
+
+  @objc func openClicked() {
+    guard table.clickedRow >= 0, let entry = row(table.clickedRow) else { return }
+    open([entry.path])
+  }
+
+  private func open(_ paths: [String]) {
+    let entries = (listing?.indicesOf(paths: paths) ?? []).compactMap { row(Int($0)) }
+    if entries.count == 1, let entry = entries.first, Format.isFolder(entry) {
+      Task { await navigate(to: entry.path) }
+      return
+    }
+    for entry in entries {
+      if Format.isFolder(entry) { continue }
+      NSWorkspace.shared.open(URL(fileURLWithPath: entry.path))
+    }
+  }
+
+  @objc func openWith(_ sender: NSMenuItem) {
+    guard let choice = sender.representedObject as? OpenWithChoice else { return }
+    NSWorkspace.shared.open(
+      choice.paths.map { URL(fileURLWithPath: $0) },
+      withApplicationAt: choice.app,
+      configuration: NSWorkspace.OpenConfiguration()
+    )
+  }
+
+  @objc func renameSelection(_ sender: Any?) {
+    let paths = targets(sender)
+    guard paths.count == 1 else { return }
+    beginRename(paths[0])
+  }
+
+  @objc func duplicateSelection(_ sender: Any?) {
+    let paths = targets(sender)
+    Task { await operations.duplicate(paths) }
+  }
+
+  @objc func makeAlias(_ sender: Any?) {
+    guard let dir else { return }
+    operations.makeAliases(targets(sender), into: dir)
+  }
+
+  @objc func moveToTrash(_ sender: Any?) {
+    let paths = targets(sender)
+    guard !paths.isEmpty else { return }
+    Task { await operations.trash(paths) }
+  }
+
+  @objc func quickLook(_ sender: Any?) {
+    toggleQuickLook()
+  }
+
+  @objc func revealInFinder(_ sender: Any?) {
+    NSWorkspace.shared.activateFileViewerSelecting(targets(sender).map { URL(fileURLWithPath: $0) })
+  }
+
+  // MARK: Edit menu
+
+  @objc func undo(_ sender: Any?) { undoManager?.undo() }
+  @objc func redo(_ sender: Any?) { undoManager?.redo() }
+
+  @objc func copy(_ sender: Any?) {
+    let urls = targets(sender).map { URL(fileURLWithPath: $0) as NSURL }
+    guard !urls.isEmpty else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects(urls)
+  }
+
+  @objc func copyPath(_ sender: Any?) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(targets(sender).joined(separator: "\n"), forType: .string)
+  }
+
+  @objc func paste(_ sender: Any?) {
+    guard let dir else { return }
+    let paths = Self.pastedPaths()
+    Task { await operations.copy(paths, into: dir) }
+  }
+
+  /// Finder's Move Item Here (⌥⌘V): the copied items move instead.
+  @objc func pasteAndMove(_ sender: Any?) {
+    guard let dir else { return }
+    let paths = Self.pastedPaths()
+    Task { await operations.move(paths, into: dir) }
+  }
+
+  private static func pastedPaths() -> [String] {
+    let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    return (urls as? [URL] ?? []).map(\.path)
+  }
+
+  // MARK: View and Go menus
+
+  @objc func toggleHiddenFiles(_ sender: Any?) {
+    toggleHiddenFiles()
+  }
+
+  @objc func goBack(_ sender: Any?) { Task { await goBack() } }
+  @objc func goForward(_ sender: Any?) { Task { await goForward() } }
+
+  @objc func goToEnclosingFolder(_ sender: Any?) {
+    guard let dir else { return }
+    let parent = (dir as NSString).deletingLastPathComponent
+    if parent != dir { Task { await navigate(to: parent) } }
+  }
+
+  /// A Go menu or sidebar item: its represented object is the folder's path.
+  @objc func goToPlace(_ sender: Any?) {
+    guard let path = (sender as? NSMenuItem)?.representedObject as? String else { return }
+    Task { await navigate(to: path) }
+  }
+
+  @objc func pathClicked(_ sender: NSPathControl) {
+    guard let url = sender.clickedPathItem?.url, url.path != dir else { return }
+    Task { await navigate(to: url.path) }
+  }
+
+  // MARK: Validation
+
+  func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+    let menuItem = item as? NSMenuItem
+    let count = (menuItem?.representedObject as? [String])?.count ?? table.numberOfSelectedRows
+    switch item.action {
+    case #selector(undo(_:)):
+      menuItem?.title = undoStack.undoMenuItemTitle
+      return undoStack.canUndo
+    case #selector(redo(_:)):
+      menuItem?.title = undoStack.redoMenuItemTitle
+      return undoStack.canRedo
+    case #selector(openSelection(_:)), #selector(duplicateSelection(_:)), #selector(makeAlias(_:)),
+      #selector(moveToTrash(_:)), #selector(copy(_:)), #selector(copyPath(_:)), #selector(revealInFinder(_:)),
+      #selector(quickLook(_:)):
+      return count > 0
+    case #selector(renameSelection(_:)):
+      return count == 1
+    case #selector(paste(_:)), #selector(pasteAndMove(_:)):
+      return listing != nil && NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: nil)
+    case #selector(goBack(_:)):
+      return history.canGoBack
+    case #selector(goForward(_:)):
+      return history.canGoForward
+    case #selector(goToEnclosingFolder(_:)):
+      return dir.map { $0 != "/" } ?? false
+    case #selector(toggleHiddenFiles(_:)):
+      menuItem?.state = showHidden ? .on : .off
+      return true
+    default:
+      return true
+    }
+  }
+
+  // MARK: Context menu
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    let clicked = table.clickedRow
+    let paths: [String]
+    if clicked < 0 {
+      paths = []
+    } else if table.selectedRowIndexes.contains(clicked) {
+      paths = selectedPaths
+    } else {
+      paths = row(clicked).map { [$0.path] } ?? []
+    }
+
+    func add(_ title: String, _ action: Selector, key: String = "") {
+      let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+      item.target = self
+      item.representedObject = paths.isEmpty ? nil : paths
+    }
+
+    guard !paths.isEmpty else {
+      add(String(localized: "New Folder", bundle: .module), #selector(newFolder(_:)))
+      add(String(localized: "Paste", bundle: .module), #selector(paste(_:)))
+      menu.addItem(.separator())
+      add(String(localized: "Show Hidden Files", bundle: .module), #selector(toggleHiddenFiles(_:)))
+      return
+    }
+    add(String(localized: "Open", bundle: .module), #selector(openSelection(_:)))
+    if let openWith = openWithMenu(paths) {
+      let item = menu.addItem(
+        withTitle: String(localized: "Open With", bundle: .module), action: nil, keyEquivalent: "")
+      item.submenu = openWith
+    }
+    menu.addItem(.separator())
+    add(String(localized: "Quick Look", bundle: .module), #selector(quickLook(_:)))
+    if paths.count == 1 { add(String(localized: "Rename", bundle: .module), #selector(renameSelection(_:))) }
+    add(String(localized: "Duplicate", bundle: .module), #selector(duplicateSelection(_:)))
+    add(String(localized: "Make Alias", bundle: .module), #selector(makeAlias(_:)))
+    menu.addItem(.separator())
+    add(String(localized: "Copy", bundle: .module), #selector(copy(_:)))
+    add(String(localized: "Copy Path", bundle: .module), #selector(copyPath(_:)))
+    add(String(localized: "Reveal in Finder", bundle: .module), #selector(revealInFinder(_:)))
+    menu.addItem(.separator())
+    add(String(localized: "Move to Trash", bundle: .module), #selector(moveToTrash(_:)))
+  }
+
+  /// Apps that open the first item, its default app first.
+  private func openWithMenu(_ paths: [String]) -> NSMenu? {
+    guard let first = paths.first.map({ URL(fileURLWithPath: $0) }) else { return nil }
+    let workspace = NSWorkspace.shared
+    let preferred = workspace.urlForApplication(toOpen: first)
+    var apps = workspace.urlsForApplications(toOpen: first).filter { $0 != preferred }
+    apps.sort { FileManager.default.displayName(atPath: $0.path) < FileManager.default.displayName(atPath: $1.path) }
+    if let preferred { apps.insert(preferred, at: 0) }
+    guard !apps.isEmpty else { return nil }
+    let menu = NSMenu()
+    for (index, app) in apps.enumerated() {
+      var title = FileManager.default.displayName(atPath: app.path)
+      if index == 0 && preferred != nil { title += String(localized: " (default)", bundle: .module) }
+      let item = menu.addItem(withTitle: title, action: #selector(openWith(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = OpenWithChoice(app: app, paths: paths)
+      let icon = workspace.icon(forFile: app.path)
+      icon.size = NSSize(width: 16, height: 16)
+      item.image = icon
+      if index == 0 && preferred != nil && apps.count > 1 { menu.addItem(.separator()) }
+    }
+    return menu
+  }
+
+  // MARK: Rename in place
+
+  /// Edits the name cell of `path`, with the name before the extension selected, like Finder.
+  func beginRename(_ path: String) {
+    guard let index = listing?.indicesOf(paths: [path]).first.map({ Int($0) }) else { return }
+    table.selectRowIndexes([index], byExtendingSelection: false)
+    table.scrollRowToVisible(index)
+    guard let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSTableCellView,
+      let field = cell.textField, let entry = row(index)
+    else { return }
+    renaming = (path, entry.name)
+    field.isEditable = true
+    field.delegate = self
+    view.window?.makeFirstResponder(field)
+    let stem = Format.isFolder(entry) ? entry.name : (entry.name as NSString).deletingPathExtension
+    field.currentEditor()?.selectedRange = NSRange(location: 0, length: (stem as NSString).length)
+  }
+
+  func controlTextDidEndEditing(_ notification: Notification) {
+    guard let field = notification.object as? NSTextField, let renaming else { return }
+    self.renaming = nil
+    field.isEditable = false
+    view.window?.makeFirstResponder(table)
+    let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, name != renaming.name else {
+      field.stringValue = renaming.name
+      return
+    }
+    Task {
+      if await operations.rename(renaming.path, to: name) == nil { field.stringValue = renaming.name }
+    }
+  }
+
+  /// Escape cancels the rename.
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    guard selector == #selector(NSResponder.cancelOperation(_:)), let renaming else { return false }
+    textView.string = renaming.name
+    view.window?.makeFirstResponder(table)
+    return true
+  }
+}

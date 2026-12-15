@@ -1,21 +1,25 @@
 import AppKit
 
 nonisolated enum KeyCode {
+  static let `return`: UInt16 = 36
   static let space: UInt16 = 49
   static let delete: UInt16 = 51
+  static let enter: UInt16 = 76
   static let down: UInt16 = 125
   static let up: UInt16 = 126
 }
 
+/// Keys the menus don't carry; ⌘ shortcuts come from the main menu.
 final class FileTableView: NSTableView {
   weak var browser: BrowserController?
 
   override func keyDown(with event: NSEvent) {
-    let command = event.modifierFlags.contains(.command)
-    switch (event.keyCode, command) {
-    case (KeyCode.space, false): browser?.toggleQuickLook()
-    case (KeyCode.down, true): browser?.openSelection()
-    case (KeyCode.up, true), (KeyCode.delete, false): browser?.goToParent()
+    let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+    guard modifiers.isEmpty else { return super.keyDown(with: event) }
+    switch event.keyCode {
+    case KeyCode.space: browser?.toggleQuickLook()
+    case KeyCode.return, KeyCode.enter: browser?.renameSelection(nil)
+    case KeyCode.delete: browser?.goToEnclosingFolder(nil)
     default: super.keyDown(with: event)
     }
   }

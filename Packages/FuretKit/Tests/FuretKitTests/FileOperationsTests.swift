@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+
+@testable import FuretKit
+
+/// Operations in a throwaway folder, with a fake Trash inside it.
+struct FileOperationsTests {
+  let folder: TempFolder
+  let operations: FileOperations
+  let undo = UndoManager()
+  let changes = Changes()
+
+  final class Changes {
+    var selected: [[String]] = []
+    var failures: [String] = []
+  }
+
+  init() throws {
+    folder = try TempFolder(files: ["a.txt": 3, "b.txt": 1], folders: ["dest", "trash"])
+    operations = FileOperations(undoManager: undo)
+    let trash = folder.path + "/trash"
+    operations.trashItem = { url in
+      let landed = URL(fileURLWithPath: trash).appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+      try FileManager.default.moveItem(at: url, to: landed)
+      return landed
+    }
+    operations.didChange = { [changes] in changes.selected.append($0) }
+    operations.didFail = { [changes] in changes.failures.append($0) }
+  }
+
+  private func exists(_ name: String) -> Bool {
+    FileManager.default.fileExists(atPath: folder.path + "/" + name)
+  }
+
+  private func trashCount() throws -> Int {
+    try FileManager.default.contentsOfDirectory(atPath: folder.path + "/trash").count
+  }
+
+  @Test func copyUndoesToTheTrashAndRedoes() async throws {
+    await operations.copy([folder.path + "/a.txt"], into: folder.path + "/dest")
+    #expect(exists("dest/a.txt") && exists("a.txt"))
+    #expect(changes.selected.last == [folder.path + "/dest/a.txt"])
+    #expect(undo.undoActionName == "Copy")
+
+    undo.undo()
+    #expect(!exists("dest/a.txt"))
+    #expect(try trashCount() == 1)
+
+    undo.redo()
+    #expect(exists("dest/a.txt"))
+    #expect(try trashCount() == 0)
+  }
+
+  @Test func moveUndoesAndRedoes() async throws {
+    await operations.move([folder.path + "/a.txt", folder.path + "/b.txt"], into: folder.path + "/dest")
+    #expect(exists("dest/a.txt") && exists("dest/b.txt") && !exists("a.txt"))
+
+    undo.undo()
+    #expect(exists("a.txt") && exists("b.txt") && !exists("dest/a.txt"))
+
+    undo.redo()
+    #expect(exists("dest/a.txt") && !exists("b.txt"))
+  }
+
+  @Test func duplicateNamesTheCopy() async throws {
+    await operations.duplicate([folder.path + "/a.txt"])
+    #expect(exists("a copy.txt"))
+    #expect(undo.undoActionName == "Duplicate")
+  }
+
+  @Test func renameUndoes() async throws {
+    let renamed = await operations.rename(folder.path + "/a.txt", to: "c.txt")
+    #expect(renamed == folder.path + "/c.txt")
+    #expect(exists("c.txt") && !exists("a.txt"))
+
+    undo.undo()
+    #expect(exists("a.txt") && !exists("c.txt"))
+    undo.redo()
+    #expect(exists("c.txt"))
+  }
+
+  @Test func renameOntoATakenNameFails() async throws {
+    let renamed = await operations.rename(folder.path + "/a.txt", to: "b.txt")
+    #expect(renamed == nil)
+    #expect(changes.failures.count == 1)
+    #expect(!undo.canUndo)
+  }
+
+  @Test func newFolderUndoes() async throws {
+    let created = try #require(await operations.newFolder(in: folder.path))
+    #expect(created == folder.path + "/untitled folder")
+    #expect(changes.selected.last == [created])
+
+    undo.undo()
+    #expect(!exists("untitled folder"))
+  }
+
+  @Test func trashPutsBackOnUndo() async throws {
+    await operations.trash([folder.path + "/a.txt", folder.path + "/b.txt"])
+    #expect(!exists("a.txt") && !exists("b.txt"))
+    #expect(try trashCount() == 2)
+
+    undo.undo()
+    #expect(exists("a.txt") && exists("b.txt"))
+    #expect(try trashCount() == 0)
+  }
+
+  @Test func partialFailureKeepsWhatWasDone() async throws {
+    await operations.copy([folder.path + "/a.txt", folder.path + "/missing"], into: folder.path + "/dest")
+    #expect(exists("dest/a.txt"))
+    #expect(changes.failures.count == 1)
+
+    undo.undo()
+    #expect(!exists("dest/a.txt"))
+  }
+}
+
+struct HistoryTests {
+  @Test func backAndForward() {
+    var history = History()
+    history.visit("/a")
+    history.visit("/b")
+    history.visit("/c")
+    #expect(history.canGoBack && !history.canGoForward)
+
+    history.goBack()
+    history.goBack()
+    #expect(history.current == "/a")
+    #expect(history.forward == ["/c", "/b"])
+
+    history.goForward()
+    #expect(history.current == "/b")
+  }
+
+  @Test func visitingDropsForwardAndIgnoresTheSameFolder() {
+    var history = History()
+    history.visit("/a")
+    history.visit("/b")
+    history.goBack()
+    history.visit("/a")
+    #expect(history.canGoForward)
+
+    history.visit("/c")
+    #expect(!history.canGoForward)
+    #expect(history.back == ["/a"])
+  }
+}
+
+struct FolderWatcherTests {
+  /// Waits for the watcher's first callback after `change` runs.
+  private func firstChange(
+    in path: String,
+    waiting timeout: Duration = .seconds(5),
+    after change: () throws -> Void
+  ) async throws -> FolderWatcher.Change? {
+    let (changes, continuation) = AsyncStream.makeStream(of: FolderWatcher.Change?.self)
+    var armed = false
+    let watcher = FolderWatcher(path: path, latency: 0.05) { if armed { continuation.yield($0) } }
+    // Lets the events of the folder's own setup go by.
+    try await Task.sleep(for: .milliseconds(300))
+    armed = true
+    try change()
+    let timer = Task {
+      try await Task.sleep(for: timeout)
+      continuation.yield(nil)
+    }
+    defer { timer.cancel() }
+    var iterator = changes.makeAsyncIterator()
+    let first = await iterator.next()
+    withExtendedLifetime(watcher) {}
+    return first ?? nil
+  }
+
+  @Test func reportsAFileCreated() async throws {
+    let folder = try TempFolder(files: [:])
+    let change = try await firstChange(in: folder.path) {
+      try Data().write(to: URL(fileURLWithPath: folder.path + "/new.txt"))
+    }
+    #expect(change == .content)
+  }
+
+  @Test func ignoresChangesInSubfolders() async throws {
+    let folder = try TempFolder(files: [:], folders: ["sub"])
+    let change = try await firstChange(in: folder.path, waiting: .seconds(1)) {
+      try Data().write(to: URL(fileURLWithPath: folder.path + "/sub/deep.txt"))
+    }
+    #expect(change == nil)
+  }
+
+  @Test func reportsTheFolderMoved() async throws {
+    let folder = try TempFolder(files: [:], folders: ["watched"])
+    let change = try await firstChange(in: folder.path + "/watched") {
+      try FileManager.default.moveItem(atPath: folder.path + "/watched", toPath: folder.path + "/moved")
+    }
+    #expect(change == .folder)
+  }
+}

@@ -23,6 +23,8 @@ public final class Bench: NSObject {
   private var work: [Double] = []
   private var sorts: [SortKey]
   private var sortStarted: CFTimeInterval?
+  /// The sort runs off the main thread: frames keep coming until it lands.
+  private var sorting = false
 
   init(browser: BrowserController, mode: Mode) {
     self.browser = browser
@@ -58,6 +60,7 @@ public final class Bench: NSObject {
       return
     }
 
+    if sorting { return }
     if let sortStarted {
       print(String(format: "BENCH   next frame after %.1f ms", (link.timestamp - sortStarted) * 1000))
       self.sortStarted = nil
@@ -73,8 +76,12 @@ public final class Bench: NSObject {
     }
     sorts.removeFirst()
     sortStarted = link.timestamp
-    let (core, total) = browser.resort(key, ascending: true)
-    print("BENCH sort \(key): core \(Format.ms(core)), sort + refill + reselect \(Format.ms(total))")
+    sorting = true
+    Task {
+      let (core, total) = await browser.resort(key, ascending: true)
+      print("BENCH sort \(key): core \(Format.ms(core)), sort + refill + reselect \(Format.ms(total))")
+      sorting = false
+    }
   }
 
   private func report(_ label: String, _ values: [Double]) {

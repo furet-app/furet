@@ -3,10 +3,10 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection};
+use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, ops};
 
 uniffi::setup_scaffolding!();
 
@@ -42,10 +42,14 @@ pub struct Row {
   pub modified: Option<f64>,
 }
 
+/// One folder's entries, sorted. Immutable: a sort makes a new listing, so it can run
+/// off the main thread while the table keeps reading the current one. Listings of one
+/// folder share its entries and differ only in their order.
 #[derive(uniffi::Object)]
 pub struct Listing {
   dir: PathBuf,
-  entries: RwLock<Vec<Entry>>,
+  entries: Arc<Vec<Entry>>,
+  order: Vec<u32>,
 }
 
 #[uniffi::export]
@@ -53,12 +57,25 @@ impl Listing {
   /// Reads `dir` and sorts it.
   #[uniffi::constructor]
   pub fn open(dir: String, key: SortKey, ascending: bool, show_hidden: bool) -> Result<Arc<Self>, FuretError> {
-    let mut entries = furet_core::read_dir(Path::new(&dir), ListOptions { show_hidden })?;
-    furet_core::sort(&mut entries, core_sort(key, ascending));
-    Ok(Arc::new(Self {
-      dir: dir.into(),
-      entries: RwLock::new(entries),
-    }))
+    let entries = furet_core::read_dir(Path::new(&dir), ListOptions { show_hidden })?;
+    let order = (0..entries.len() as u32).collect();
+    Ok(Arc::new(Self::with_order(
+      dir.into(),
+      Arc::new(entries),
+      order,
+      key,
+      ascending,
+    )))
+  }
+
+  pub fn sorted(&self, key: SortKey, ascending: bool) -> Arc<Listing> {
+    Arc::new(Self::with_order(
+      self.dir.clone(),
+      self.entries.clone(),
+      self.order.clone(),
+      key,
+      ascending,
+    ))
   }
 
   pub fn dir(&self) -> String {
@@ -66,37 +83,29 @@ impl Listing {
   }
 
   pub fn len(&self) -> u64 {
-    self.entries.read().unwrap().len() as u64
+    self.order.len() as u64
   }
 
   pub fn is_empty(&self) -> bool {
-    self.entries.read().unwrap().is_empty()
+    self.order.is_empty()
   }
 
   pub fn row(&self, index: u64) -> Option<Row> {
-    self.entries.read().unwrap().get(index as usize).map(row)
-  }
-
-  pub fn sort(&self, key: SortKey, ascending: bool) {
-    furet_core::sort(&mut self.entries.write().unwrap(), core_sort(key, ascending));
+    self.entry(index as usize).map(row)
   }
 
   pub fn paths(&self, indices: Vec<u64>) -> Vec<String> {
-    let entries = self.entries.read().unwrap();
     indices
       .into_iter()
-      .filter_map(|i| entries.get(i as usize))
+      .filter_map(|i| self.entry(i as usize))
       .map(|e| e.path.to_string_lossy().into_owned())
       .collect()
   }
 
-  /// Where `paths` sit now, in listing order: restores a selection after a sort.
+  /// Where `paths` sit now, in listing order: restores a selection after a sort or a reload.
   pub fn indices_of(&self, paths: Vec<String>) -> Vec<u64> {
     let wanted: HashSet<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     self
-      .entries
-      .read()
-      .unwrap()
       .iter()
       .enumerate()
       .filter(|(_, e)| wanted.contains(&e.path))
@@ -108,13 +117,93 @@ impl Listing {
   pub fn find_prefix(&self, prefix: String) -> Option<u64> {
     let prefix = prefix.to_lowercase();
     self
-      .entries
-      .read()
-      .unwrap()
       .iter()
       .position(|e| e.name.to_lowercase().starts_with(&prefix))
       .map(|i| i as u64)
   }
+}
+
+impl Listing {
+  /// Sorting from the previous order is stable, like Finder: ties keep their place.
+  fn with_order(dir: PathBuf, entries: Arc<Vec<Entry>>, mut order: Vec<u32>, key: SortKey, ascending: bool) -> Self {
+    let sort = core_sort(key, ascending);
+    order.sort_by(|&a, &b| furet_core::compare(&entries[a as usize], &entries[b as usize], sort));
+    Self { dir, entries, order }
+  }
+
+  fn entry(&self, index: usize) -> Option<&Entry> {
+    self.order.get(index).map(|&i| &self.entries[i as usize])
+  }
+
+  fn iter(&self) -> impl Iterator<Item = &Entry> {
+    self.order.iter().map(|&i| &self.entries[i as usize])
+  }
+}
+
+/// One item a file operation handled: undo moves `destination` back, or trashes it for a copy.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Transfer {
+  pub source: String,
+  pub destination: String,
+}
+
+/// What a batch did before it stopped, and why it stopped if it did.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Outcome {
+  pub done: Vec<Transfer>,
+  pub error: Option<String>,
+}
+
+/// Copies into the folder `into`: "name copy" in its own folder, "name 2" on a clash elsewhere.
+#[uniffi::export]
+pub fn copy_items(sources: Vec<String>, into: String) -> Outcome {
+  outcome(ops::copy(&paths(sources), Path::new(&into)))
+}
+
+/// Moves into the folder `into`, keeping both on a clash; items already there are skipped.
+#[uniffi::export]
+pub fn move_items(sources: Vec<String>, into: String) -> Outcome {
+  outcome(ops::move_items(&paths(sources), Path::new(&into)))
+}
+
+/// Moves one item to an exact free path: undoes a move.
+#[uniffi::export]
+pub fn move_item_to(source: String, destination: String) -> Result<(), FuretError> {
+  Ok(ops::move_to(Path::new(&source), Path::new(&destination))?)
+}
+
+/// Renames in place and returns the new path.
+#[uniffi::export]
+pub fn rename_item(path: String, new_name: String) -> Result<String, FuretError> {
+  Ok(string(&ops::rename(Path::new(&path), &new_name)?))
+}
+
+/// Creates "untitled folder" (numbered if taken) in `dir` and returns its path.
+#[uniffi::export]
+pub fn create_folder(dir: String) -> Result<String, FuretError> {
+  Ok(string(&ops::create_folder(Path::new(&dir))?))
+}
+
+fn outcome(outcome: ops::Outcome) -> Outcome {
+  Outcome {
+    done: outcome
+      .done
+      .iter()
+      .map(|t| Transfer {
+        source: string(&t.source),
+        destination: string(&t.destination),
+      })
+      .collect(),
+    error: outcome.error.map(|e| e.to_string()),
+  }
+}
+
+fn paths(paths: Vec<String>) -> Vec<PathBuf> {
+  paths.into_iter().map(PathBuf::from).collect()
+}
+
+fn string(path: &Path) -> String {
+  path.to_string_lossy().into_owned()
 }
 
 fn core_sort(key: SortKey, ascending: bool) -> Sort {
@@ -183,9 +272,29 @@ mod tests {
   fn finds_rows_again_after_a_sort() {
     let (_dir, listing) = listing();
     let selected = listing.paths(vec![1, 3]);
-    listing.sort(SortKey::Size, false);
-    assert_eq!(names(&listing), ["zdir", "b.txt", "A9.md", "a10.md"]);
-    assert_eq!(listing.indices_of(selected), [1, 2]);
+    let sorted = listing.sorted(SortKey::Size, false);
+    assert_eq!(names(&sorted), ["zdir", "b.txt", "A9.md", "a10.md"]);
+    assert_eq!(names(&listing), ["zdir", "A9.md", "a10.md", "b.txt"]);
+    assert_eq!(sorted.indices_of(selected), [1, 2]);
+  }
+
+  #[test]
+  fn file_operations_report_what_they_did() {
+    let (dir, listing) = listing();
+    let root = dir.path().to_string_lossy().into_owned();
+    let b = listing.paths(vec![3]);
+    let copied = copy_items(b.clone(), root.clone());
+    assert!(copied.error.is_none());
+    assert!(copied.done[0].destination.ends_with("b copy.txt"));
+    let moved = move_items(b, format!("{root}/zdir"));
+    let back = &moved.done[0];
+    move_item_to(back.destination.clone(), back.source.clone()).unwrap();
+    let folder = create_folder(root.clone()).unwrap();
+    assert!(rename_item(folder, "b.txt".into()).is_err());
+    assert_eq!(
+      names(&Listing::open(root, SortKey::Name, true, false).unwrap()).len(),
+      6
+    );
   }
 
   #[test]

@@ -13,18 +13,22 @@ Business model: fair source (FSL-1.1-MIT), paid binaries. Free tier that already
 ## Stack
 
 - Cargo workspace (`rustfmt.toml`: 2-space indent and 120 columns, like the Swift side):
-  - `crates/furet-core`: UI-free core (listing, sorting, later search index and file ops). Shared by every platform's UI, testable with `cargo test`.
-  - `crates/furet-ffi`: the core's UniFFI surface for Swift. A `Listing` object keeps the entries in Rust; the UI pulls only the rows it shows, sorts in place and maps a selection across a sort (`paths` / `indices_of`). The `uniffi-bindgen` binary sits behind the `bindgen` feature so the static library stays lean.
+  - `crates/furet-core`: UI-free core (listing, sorting, file operations in `ops.rs`: copy, move, rename, new folder, with Finder's naming on clashes; later the search index). Shared by every platform's UI, testable with `cargo test`.
+  - `crates/furet-ffi`: the core's UniFFI surface for Swift. A `Listing` object keeps the entries in Rust and is immutable: `sorted` returns a new listing that shares the entries and only holds a new order, so the UI sorts off the main thread while the table keeps reading the current one. The UI pulls only the rows it shows and maps a selection across a sort or a reload (`paths` / `indices_of`). File operations return what they did (`Outcome`), so the UI can undo it. The `uniffi-bindgen` binary sits behind the `bindgen` feature so the static library stays lean.
 - `scripts/build-core.sh`: builds furet-ffi as a static library (arm64 for Debug, arm64 + x86_64 for Release), generates the Swift bindings and wraps them in `Packages/FuretKit/FuretFFI.xcframework` and `Packages/FuretKit/Sources/FuretCore/FuretFFI.swift`, both gitignored. The Furet scheme runs it as a pre-build action; it only rewrites outputs that changed. Run it once by hand after cloning, before `xcodegen generate`, so the package resolves.
 - macOS app, laid out like scovia:
   - `project.yml`: XcodeGen spec, the source of truth for the Xcode project. `Furet.xcodeproj` is generated and gitignored: run `xcodegen generate` after cloning, after every change to `project.yml` and after adding or removing a file under `Apps/`. Never edit the project in Xcode's UI.
   - `Apps/macOS`: thin app target `Furet` (bundle id `app.furet`, automatic signing on team `V3N3ZQ3643`, hardened runtime, no App Sandbox).
-  - `Packages/FuretKit`: local package. `FuretFFI` (binary target), `FuretCore` (generated bindings), `FuretKit` (the AppKit UI: `BrowserController` with an NSTableView, icons and Quick Look thumbnails, Finder drop rules, Quick Look panel, menus), test target `FuretKitTests` (Swift Testing, also run by the Furet scheme).
+  - `Packages/FuretKit`: local package. `FuretFFI` (binary target), `FuretCore` (generated bindings), `FuretKit` (the AppKit UI), test target `FuretKitTests` (Swift Testing, also run by the Furet scheme). In `FuretKit`:
+    - `BrowserWindowController`: split view with `SidebarController` (favorites, mounted volumes), toolbar with back and forward.
+    - `BrowserController` (split in `+Table`, `+Actions`, `+QuickLook`): one folder in an NSTableView, `History`, a `FolderWatcher` (FSEvents on the shown folder only) that reloads while keeping selection and scroll, path bar and status.
+    - `FileOperations`: runs furet-core operations off the main thread and registers each on the controller's `UndoManager`, Finder-style (undoing a copy trashes the copies, undoing a trash puts items back). Drops, paste, duplicate, rename in place, new folder and Move to Trash all go through it.
+    - `MainMenu`: File, Edit, View and Go menus with Finder's shortcuts; actions travel the responder chain to the `BrowserController`, also from the sidebar (`supplementalTarget`).
   - Concurrency: Swift 6 language mode, `NonisolatedNonsendingByDefault` and `InferIsolatedConformances`; the app target, `FuretKit` and its tests default to `MainActor` isolation, `FuretCore` stays nonisolated.
   - UI strings in English through `String(localized:bundle: .module)`, French in `Packages/FuretKit/Sources/FuretKit/Localizable.xcstrings`.
   - Table performance: cells lay out by hand (Auto Layout in 100+ cells costs ~15 ms per reload), a sort refills the realized rows instead of `reloadData`, and nothing in a cell touches the disk (packages are known by their UTType).
 - Launch environment (`LaunchOptions`): `FURET_DIR` sets the folder the app opens (default: home); `FURET_BENCH=1` scrolls 1200 frames and sorts by each key, prints `BENCH` lines and quits (`FURET_BENCH=sort` only sorts, for Instruments); `FURET_SNAPSHOT=<png>` captures the window and quits.
-- Known gap: drops onto Furet are validated with Finder's rules but not performed yet (file operations come to furet-core next). Sorting by kind takes ~155 ms on 100k entries, in furet-core (`natural_cmp` and per-comparison extension allocations), on the main thread.
+- Measured on 100k entries (Release): scroll at 120 fps with no frame over 8.4 ms, sorts take 2 to 40 ms off the main thread, peak RSS ~150 MB. Reading the folder (~450 ms) dominates opening it.
 
 ## Commands
 
@@ -37,8 +41,8 @@ xcodebuild -project Furet.xcodeproj -scheme Furet -destination 'platform=macOS' 
 xcodebuild -project Furet.xcodeproj -scheme Furet -destination 'platform=macOS' \
   -derivedDataPath build/DerivedData test | xcbeautify    # package tests through the scheme
 swift test --package-path Packages/FuretKit               # same tests, no Xcode project
-swift format format --in-place --recursive --parallel Apps Packages/FuretKit/Sources Packages/FuretKit/Tests
-swift format lint --strict --recursive --parallel Apps Packages/FuretKit/Sources Packages/FuretKit/Tests
+swift format format --in-place --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
+swift format lint --strict --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
 cargo run --release -p furet-core --example bench_list -- <dir>          # listing and sort timings
 FURET_DIR=<dir> FURET_BENCH=1 build/DerivedData/Build/Products/Release/Furet.app/Contents/MacOS/Furet  # after a -configuration Release build
 ```

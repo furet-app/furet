@@ -1,94 +1,102 @@
 import AppKit
 
-/// What the app was launched with: environment variables for development and benchmarks.
-public struct LaunchOptions: Sendable {
-  /// `FURET_DIR`: the folder to open, home by default.
-  public var directory: String
-  /// `FURET_BENCH=1` scrolls and sorts by itself, prints timings and quits; `FURET_BENCH=sort` only sorts.
-  public var bench: Bench.Mode?
-  /// `FURET_SNAPSHOT=<png>` captures the window once it settled, then quits.
-  public var snapshot: String?
-
-  public init(directory: String, bench: Bench.Mode? = nil, snapshot: String? = nil) {
-    self.directory = directory
-    self.bench = bench
-    self.snapshot = snapshot
-  }
-
-  public static func fromEnvironment() -> LaunchOptions {
-    let env = ProcessInfo.processInfo.environment
-    return LaunchOptions(
-      directory: env["FURET_DIR"] ?? FileManager.default.homeDirectoryForCurrentUser.path,
-      bench: env["FURET_BENCH"].map { $0 == "sort" ? .sortsOnly : .scrollAndSort },
-      snapshot: env["FURET_SNAPSHOT"]
-    )
-  }
+extension NSToolbarItem.Identifier {
+  static let back = NSToolbarItem.Identifier("back")
+  static let forward = NSToolbarItem.Identifier("forward")
 }
 
-public final class BrowserWindowController: NSWindowController {
-  public convenience init(options: LaunchOptions) {
+/// A browser window: the sidebar and one folder, with back and forward in the toolbar.
+public final class BrowserWindowController: NSWindowController, NSToolbarDelegate {
+  let browser: BrowserController
+  let sidebar = SidebarController()
+
+  public init(options: LaunchOptions) {
+    browser = BrowserController(options: options)
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered,
       defer: false
     )
-    let browser = BrowserController(options: options)
-    window.contentViewController = browser
-    window.setContentSize(NSSize(width: 1000, height: 700))
+    super.init(window: window)
+
+    let split = NSSplitViewController()
+    let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+    sidebarItem.minimumThickness = 150
+    sidebarItem.maximumThickness = 300
+    split.addSplitViewItem(sidebarItem)
+    split.addSplitViewItem(NSSplitViewItem(viewController: browser))
+    split.splitView.autosaveName = "Browser"
+    window.contentViewController = split
+
+    let toolbar = NSToolbar(identifier: "Browser")
+    toolbar.delegate = self
+    toolbar.displayMode = .iconOnly
+    window.toolbar = toolbar
+    window.toolbarStyle = .unified
+    window.setContentSize(NSSize(width: 1100, height: 700))
     window.center()
-    self.init(window: window)
     windowFrameAutosaveName = "Browser"
+
+    sidebar.didSelect = { [weak browser] path in
+      guard let browser else { return }
+      Task { await browser.navigate(to: path) }
+    }
+    browser.didNavigate = { [weak self] path in
+      self?.sidebar.highlight(path)
+      self?.window?.toolbar?.validateVisibleItems()
+    }
     browser.start()
   }
 
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
   public override func showWindow(_ sender: Any?) {
     super.showWindow(sender)
-    if let browser = window?.contentViewController as? BrowserController {
-      window?.makeFirstResponder(browser.table)
-    }
+    window?.makeFirstResponder(browser.table)
   }
-}
 
-public enum MainMenu {
-  public static func make() -> NSMenu {
-    let menu = NSMenu()
-    let appItem = NSMenuItem()
-    let app = NSMenu()
-    app.addItem(
-      withTitle: String(localized: "About Furet", bundle: .module),
-      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-      keyEquivalent: ""
-    )
-    app.addItem(.separator())
-    app.addItem(
-      withTitle: String(localized: "Hide Furet", bundle: .module),
-      action: #selector(NSApplication.hide(_:)),
-      keyEquivalent: "h"
-    )
-    app.addItem(
-      withTitle: String(localized: "Quit Furet", bundle: .module),
-      action: #selector(NSApplication.terminate(_:)),
-      keyEquivalent: "q"
-    )
-    appItem.submenu = app
-    menu.addItem(appItem)
+  /// Browser actions also work while the sidebar has focus.
+  public override func supplementalTarget(forAction action: Selector, sender: Any?) -> Any? {
+    browser.responds(to: action) ? browser : super.supplementalTarget(forAction: action, sender: sender)
+  }
 
-    let windowItem = NSMenuItem()
-    let window = NSMenu(title: String(localized: "Window", bundle: .module))
-    window.addItem(
-      withTitle: String(localized: "Minimize", bundle: .module),
-      action: #selector(NSWindow.performMiniaturize(_:)),
-      keyEquivalent: "m"
-    )
-    window.addItem(
-      withTitle: String(localized: "Close", bundle: .module),
-      action: #selector(NSWindow.performClose(_:)),
-      keyEquivalent: "w"
-    )
-    windowItem.submenu = window
-    menu.addItem(windowItem)
-    NSApp.windowsMenu = window
-    return menu
+  // MARK: Toolbar
+
+  public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    [.toggleSidebar, .sidebarTrackingSeparator, .back, .forward]
+  }
+
+  public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    toolbarDefaultItemIdentifiers(toolbar) + [.flexibleSpace, .space]
+  }
+
+  public func toolbar(
+    _ toolbar: NSToolbar,
+    itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+    willBeInsertedIntoToolbar flag: Bool
+  ) -> NSToolbarItem? {
+    let (label, symbol, action): (String, String, Selector)
+    switch identifier {
+    case .back:
+      (label, symbol, action) = (
+        String(localized: "Back", bundle: .module), "chevron.left", #selector(BrowserController.goBack(_:))
+      )
+    case .forward:
+      (label, symbol, action) = (
+        String(localized: "Forward", bundle: .module), "chevron.right", #selector(BrowserController.goForward(_:))
+      )
+    default:
+      return nil
+    }
+    let item = NSToolbarItem(itemIdentifier: identifier)
+    item.label = label
+    item.toolTip = label
+    item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+    item.action = action
+    item.isBordered = true
+    item.isNavigational = true
+    return item
   }
 }
