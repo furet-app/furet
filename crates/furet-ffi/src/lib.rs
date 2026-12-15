@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, ops, store};
+use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, ops, search, store};
 
 uniffi::setup_scaffolding!();
 
@@ -126,6 +126,16 @@ impl Listing {
 }
 
 impl Listing {
+  /// Entries in the order given: search results, best first.
+  fn ranked(dir: PathBuf, entries: Vec<Entry>) -> Self {
+    let order = (0..entries.len() as u32).collect();
+    Self {
+      dir,
+      entries: Arc::new(entries),
+      order,
+    }
+  }
+
   /// Sorting from the previous order is stable, like Finder: ties keep their place.
   fn with_order(dir: PathBuf, entries: Arc<Vec<Entry>>, mut order: Vec<u32>, key: SortKey, ascending: bool) -> Self {
     let sort = core_sort(key, ascending);
@@ -139,6 +149,68 @@ impl Listing {
 
   fn iter(&self) -> impl Iterator<Item = &Entry> {
     self.order.iter().map(|&i| &self.entries[i as usize])
+  }
+}
+
+/// How far a search's walk got.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct SearchProgress {
+  pub found: u64,
+  pub done: bool,
+}
+
+/// The best matches as a listing, best first, and how many items matched in all.
+#[derive(uniffi::Record)]
+pub struct SearchResults {
+  pub listing: Arc<Listing>,
+  pub total: u64,
+}
+
+/// A fuzzy search under one folder. Its walk runs in the background from `start` and stops
+/// when the search is released or cancelled; queries match what it found so far.
+#[derive(uniffi::Object)]
+pub struct Search(search::Search);
+
+#[uniffi::export]
+impl Search {
+  #[uniffi::constructor]
+  pub fn start(root: String, show_hidden: bool) -> Result<Arc<Self>, FuretError> {
+    Ok(Arc::new(Self(search::Search::start(
+      Path::new(&root),
+      search::Options { show_hidden },
+    )?)))
+  }
+
+  pub fn progress(&self) -> SearchProgress {
+    let progress = self.0.progress();
+    SearchProgress {
+      found: progress.found as u64,
+      done: progress.done,
+    }
+  }
+
+  /// Blocks until the walk is over: tests.
+  pub fn wait(&self) {
+    self.0.wait();
+  }
+
+  pub fn cancel(&self) {
+    self.0.cancel();
+  }
+
+  /// The `limit` best matches for `query`, read from disk now: items gone since the walk saw
+  /// them are left out.
+  pub fn results(&self, query: String, limit: u32) -> SearchResults {
+    let matches = self.0.matches(&query, limit as usize);
+    let entries = matches
+      .paths
+      .iter()
+      .filter_map(|path| furet_core::entry_at(path).ok())
+      .collect();
+    SearchResults {
+      listing: Arc::new(Listing::ranked(self.0.root().to_path_buf(), entries)),
+      total: matches.total as u64,
+    }
   }
 }
 
@@ -384,6 +456,20 @@ mod tests {
         ascending: true
       }
     );
+  }
+
+  #[test]
+  fn search_results_are_a_ranked_listing() {
+    let (dir, _) = listing();
+    let search = Search::start(dir.path().to_string_lossy().into_owned(), false).unwrap();
+    search.wait();
+    assert!(search.progress().done);
+    let results = search.results("a.md".into(), 10);
+    assert_eq!(results.total, 2);
+    assert_eq!(names(&results.listing), ["A9.md", "a10.md"]);
+    assert_eq!(results.listing.dir(), dir.path().to_string_lossy());
+    let by_size = results.listing.sorted(SortKey::Size, false);
+    assert_eq!(names(&by_size), ["A9.md", "a10.md"]);
   }
 
   #[test]

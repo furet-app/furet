@@ -5,7 +5,9 @@ import os
 let log = Logger(subsystem: "app.furet", category: "browser")
 
 enum Column: String, CaseIterable {
-  case name, size, modified, kind
+  /// `folder` only shows in search results: where each item is, under the searched folder.
+  /// The order is the table's, which refilling rows relies on.
+  case name, folder, size, modified, kind
 
   var title: String {
     switch self {
@@ -13,6 +15,7 @@ enum Column: String, CaseIterable {
     case .size: String(localized: "Size", bundle: .module)
     case .modified: String(localized: "Date Modified", bundle: .module)
     case .kind: String(localized: "Kind", bundle: .module)
+    case .folder: String(localized: "Folder", bundle: .module)
     }
   }
 
@@ -22,15 +25,17 @@ enum Column: String, CaseIterable {
     case .size: 90
     case .modified: 170
     case .kind: 180
+    case .folder: 260
     }
   }
 
-  var sortKey: SortKey {
+  var sortKey: SortKey? {
     switch self {
     case .name: .name
     case .size: .size
     case .modified: .modified
     case .kind: .kind
+    case .folder: nil
     }
   }
 
@@ -43,7 +48,7 @@ final class BrowserController: NSViewController {
   let table = FileTableView()
   let scrollView = NSScrollView()
   let pathControl = NSPathControl()
-  private let statusLabel = NSTextField(labelWithString: "")
+  let statusLabel = NSTextField(labelWithString: "")
 
   private(set) var listing: Listing?
   private(set) var sortKey = SortKey.name
@@ -73,7 +78,11 @@ final class BrowserController: NSViewController {
   let options: LaunchOptions
   let store: Store
   /// Set while the header shows a folder's sort, which must not sort it again.
-  private var showingSort = false
+  var showingSort = false
+  /// The search under the shown folder, while the search field is in use.
+  var search: SearchSession?
+  /// The toolbar's search field, which ⌘F focuses.
+  weak var searchItem: NSSearchToolbarItem?
 
   let undoStack = UndoManager()
   override var undoManager: UndoManager? { undoStack }
@@ -142,10 +151,13 @@ final class BrowserController: NSViewController {
       let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
       tableColumn.title = column.title
       tableColumn.width = column.width
-      tableColumn.sortDescriptorPrototype = NSSortDescriptor(
-        key: column.rawValue,
-        ascending: column.defaultAscending
-      )
+      if column.sortKey != nil {
+        tableColumn.sortDescriptorPrototype = NSSortDescriptor(
+          key: column.rawValue,
+          ascending: column.defaultAscending
+        )
+      }
+      tableColumn.isHidden = column == .folder
       if column == .size { tableColumn.headerCell.alignment = .right }
       table.addTableColumn(tableColumn)
     }
@@ -173,6 +185,7 @@ final class BrowserController: NSViewController {
   func start() {
     Task {
       await navigate(to: options.directory)
+      if let query = options.search { await Bench.search(self, query, timed: options.bench != nil) }
       if let snapshot = options.snapshot { Snapshot.take(of: self, to: snapshot) }
       if let mode = options.bench { Bench(browser: self, mode: mode).start() }
     }
@@ -182,19 +195,24 @@ final class BrowserController: NSViewController {
 
   /// Opens `dir` as a new step in the history.
   func navigate(to dir: String, select: String? = nil) async {
+    endSearch()
     guard await load(dir, select: select) else { return }
     history.visit(dir)
     didNavigate?(dir)
   }
 
   func goBack() async {
-    guard let target = history.back.last, await load(target) else { return }
+    guard let target = history.back.last else { return }
+    endSearch()
+    guard await load(target) else { return }
     history.goBack()
     didNavigate?(target)
   }
 
   func goForward() async {
-    guard let target = history.forward.last, await load(target) else { return }
+    guard let target = history.forward.last else { return }
+    endSearch()
+    guard await load(target) else { return }
     history.goForward()
     didNavigate?(target)
   }
@@ -249,7 +267,7 @@ final class BrowserController: NSViewController {
   }
 
   /// Puts the folder's sort in the header without sorting again.
-  private func showSort(_ sort: FolderSort) {
+  func showSort(_ sort: FolderSort) {
     sortKey = sort.key
     ascending = sort.ascending
     guard let column = Column.allCases.first(where: { $0.sortKey == sort.key }) else { return }
@@ -326,14 +344,18 @@ final class BrowserController: NSViewController {
     guard let current = listing else { return (.zero, .zero) }
     sortKey = key
     self.ascending = ascending
-    remember(FolderSort(key: key, ascending: ascending), for: current.dir())
+    if search?.showsResults == true {
+      search?.sort = FolderSort(key: key, ascending: ascending)
+    } else {
+      remember(FolderSort(key: key, ascending: ascending), for: current.dir())
+    }
     sortGeneration += 1
     let generation = sortGeneration
     let started = ContinuousClock.now
     let sorted = await Task.detached { current.sorted(key: key, ascending: ascending) }.value
     let core = ContinuousClock.now - started
     guard generation == sortGeneration, listing === current else { return (core, core) }
-    replace(with: sorted, select: selectedPaths, sameRows: true)
+    replace(with: sorted, select: selectedPaths, keepRowViews: true)
     if let first = table.selectedRowIndexes.first { table.scrollRowToVisible(first) }
     return (core, ContinuousClock.now - started)
   }
@@ -390,6 +412,10 @@ final class BrowserController: NSViewController {
   }
 
   private func reload(select: [String]?) async {
+    if search?.showsResults == true {
+      await refreshResults(select: select)
+      return
+    }
     guard let current = listing else { return }
     let dir = current.dir()
     let (key, ascending, showHidden) = (sortKey, self.ascending, self.showHidden)
@@ -400,7 +426,7 @@ final class BrowserController: NSViewController {
     sortGeneration += 1
     available = result.1
     let origin = scrollView.contentView.bounds.origin
-    replace(with: fresh, select: select ?? selectedPaths, sameRows: false)
+    replace(with: fresh, select: select ?? selectedPaths, keepRowViews: false)
     if let select, !select.isEmpty, let first = table.selectedRowIndexes.first {
       table.scrollRowToVisible(first)
     } else {
@@ -409,10 +435,13 @@ final class BrowserController: NSViewController {
     }
   }
 
-  private func replace(with listing: Listing, select: [String], sameRows: Bool) {
+  /// `keepRowViews` refills the row views AppKit holds instead of rebuilding them all with
+  /// reloadData, which costs ~15 ms: for a sort, or results that change as you type.
+  func replace(with listing: Listing, select: [String], keepRowViews: Bool) {
     self.listing = listing
     rowCache.removeAll()
-    if sameRows {
+    if keepRowViews {
+      if table.numberOfRows != Int(listing.len()) { table.noteNumberOfRowsChanged() }
       refillRealizedRows()
     } else {
       table.reloadData()
@@ -423,8 +452,7 @@ final class BrowserController: NSViewController {
     refreshPreview()
   }
 
-  /// Same rows after a sort: refill the row views AppKit already holds (visible and
-  /// prepared ones) instead of reloadData, which rebuilds them all.
+  /// Refills the row views AppKit holds, visible and prepared ones.
   private func refillRealizedRows() {
     table.enumerateAvailableRowViews { rowView, index in
       guard let entry = row(index) else { return }
@@ -448,6 +476,8 @@ final class BrowserController: NSViewController {
       cell.textField?.stringValue = entry.modified.map(Format.date) ?? ""
     case .kind:
       cell.textField?.stringValue = Format.kind(entry)
+    case .folder:
+      cell.textField?.stringValue = search.map { Format.folder(of: entry.path, under: $0.scope) } ?? ""
     }
   }
 
@@ -459,6 +489,10 @@ final class BrowserController: NSViewController {
   // MARK: Status
 
   func updateStatus() {
+    if let search, search.showsResults {
+      statusLabel.stringValue = search.status(selected: table.numberOfSelectedRows)
+      return
+    }
     let total = Int(listing?.len() ?? 0)
     let selected = table.numberOfSelectedRows
     var text =

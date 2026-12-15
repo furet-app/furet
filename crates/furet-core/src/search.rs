@@ -1,0 +1,546 @@
+//! Fuzzy search under one folder. A parallel walk streams what it finds into the search while
+//! queries are matched against everything found so far: matching 400k paths takes a few
+//! milliseconds, so every keystroke matches them all again.
+//!
+//! Ranking is for a file manager, not a code editor: an atom found in the item's name beats one
+//! found only in its folders, a name equal to the atom beats both, and whatever sits in build
+//! output or dependency folders (`node_modules`, `target`...) comes after everything else.
+
+use std::collections::VecDeque;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
+use std::thread;
+
+use crate::fuzzy::{self, Pattern};
+
+/// Bonus for an atom found in the name rather than only in the folders above it.
+const NAME_BONUS: i32 = 32;
+/// Bonus for a name, extension aside, equal to an atom.
+const EXACT_NAME_BONUS: i32 = 24;
+
+/// Build output and dependencies: searched, but ranked after everything else.
+const NOISE: &[&str] = &[
+  "node_modules",
+  "target",
+  "build",
+  "dist",
+  "DerivedData",
+  ".build",
+  "Pods",
+  "__pycache__",
+  ".next",
+  ".venv",
+  "venv",
+];
+
+/// Folders that are documents (apps, bundles, Xcode projects...): found, but not searched into,
+/// like Finder. Without UTType here, the common ones by extension.
+#[cfg(target_os = "macos")]
+const PACKAGES: &[&str] = &[
+  "app",
+  "appex",
+  "bundle",
+  "framework",
+  "xcframework",
+  "plugin",
+  "kext",
+  "xpc",
+  "qlgenerator",
+  "mdimporter",
+  "prefpane",
+  "saver",
+  "dsym",
+  "xcodeproj",
+  "xcworkspace",
+  "xcarchive",
+  "xcresult",
+  "playground",
+  "docarchive",
+  "mlmodelc",
+  "photoslibrary",
+  "musiclibrary",
+  "tvlibrary",
+  "imovielibrary",
+  "fcpbundle",
+  "logicx",
+  "band",
+  "rtfd",
+  "pages",
+  "numbers",
+  "key",
+  "scptd",
+  "sparsebundle",
+  "pkg",
+];
+#[cfg(not(target_os = "macos"))]
+const PACKAGES: &[&str] = &[];
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+  pub show_hidden: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+  /// Items found so far.
+  pub found: usize,
+  /// The walk is over: finished or cancelled.
+  pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Matches {
+  /// The best matches, best first.
+  pub paths: Vec<PathBuf>,
+  /// How many items matched in all.
+  pub total: usize,
+}
+
+/// One item found, by its path relative to the search root.
+struct Candidate {
+  path: Box<str>,
+  /// Where the name starts in `path`.
+  name_at: u32,
+  /// 1 inside build output or dependencies.
+  tier: u8,
+}
+
+struct Job {
+  dir: PathBuf,
+  relative: String,
+  tier: u8,
+}
+
+#[derive(Default)]
+struct Queue {
+  /// Noise folders wait until everything else was read, so good matches come first.
+  normal: Vec<Job>,
+  noise: VecDeque<Job>,
+  busy: usize,
+  done: bool,
+}
+
+struct Shared {
+  found: RwLock<Vec<Candidate>>,
+  queue: Mutex<Queue>,
+  changed: Condvar,
+  cancelled: AtomicBool,
+  options: Options,
+  /// Folders on other volumes are found but not searched into, like `find -xdev`.
+  device: Option<u64>,
+}
+
+/// A search under one folder. The walk stops when this is dropped.
+pub struct Search {
+  root: PathBuf,
+  shared: Arc<Shared>,
+  last: Mutex<Option<Narrowing>>,
+}
+
+/// The last query's matches. Typing more only removes matches, so the next query, when it
+/// extends this one, only checks these and what the walk found since.
+struct Narrowing {
+  query: String,
+  found: usize,
+  hits: Vec<u32>,
+}
+
+impl Search {
+  pub fn start(root: &Path, options: Options) -> io::Result<Self> {
+    let metadata = fs::metadata(root)?;
+    if !metadata.is_dir() {
+      return Err(io::Error::new(io::ErrorKind::NotADirectory, "not a folder"));
+    }
+    let shared = Arc::new(Shared {
+      found: RwLock::new(Vec::new()),
+      queue: Mutex::new(Queue {
+        normal: vec![Job {
+          dir: root.to_path_buf(),
+          relative: String::new(),
+          tier: 0,
+        }],
+        ..Queue::default()
+      }),
+      changed: Condvar::new(),
+      cancelled: AtomicBool::new(false),
+      options,
+      device: device(&metadata),
+    });
+    let workers = thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    for _ in 0..workers {
+      let shared = shared.clone();
+      thread::Builder::new()
+        .name("furet-search".into())
+        .spawn(move || walk(&shared))?;
+    }
+    Ok(Self {
+      root: root.to_path_buf(),
+      shared,
+      last: Mutex::new(None),
+    })
+  }
+
+  pub fn root(&self) -> &Path {
+    &self.root
+  }
+
+  pub fn progress(&self) -> Progress {
+    let done = self.shared.lock_queue().done;
+    Progress {
+      found: read(&self.shared.found).len(),
+      done,
+    }
+  }
+
+  /// Blocks until the walk is over.
+  pub fn wait(&self) {
+    let mut queue = self.shared.lock_queue();
+    while !queue.done {
+      queue = self.shared.changed.wait(queue).unwrap_or_else(|e| e.into_inner());
+    }
+  }
+
+  pub fn cancel(&self) {
+    self.shared.cancelled.store(true, Ordering::Relaxed);
+    // Under the lock, so a worker can't miss the wake-up between its check and its wait.
+    let _queue = self.shared.lock_queue();
+    self.shared.changed.notify_all();
+  }
+
+  /// The `limit` best matches for `query` among what was found so far.
+  pub fn matches(&self, query: &str, limit: usize) -> Matches {
+    let pattern = Pattern::new(query);
+    if pattern.is_empty() {
+      return Matches {
+        paths: Vec::new(),
+        total: 0,
+      };
+    }
+    let found = read(&self.shared.found);
+    let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+    let indices: Vec<u32> = match last.take() {
+      Some(previous) if query.starts_with(&previous.query) => {
+        let mut indices = previous.hits;
+        indices.extend(previous.found as u32..found.len() as u32);
+        indices
+      }
+      _ => (0..found.len() as u32).collect(),
+    };
+    let threads = thread::available_parallelism().map_or(4, |n| n.get());
+    let chunk = indices.len().div_ceil(threads).max(4096);
+    let mut hits: Vec<(u32, u8, i32)> = thread::scope(|scope| {
+      let workers: Vec<_> = indices
+        .chunks(chunk)
+        .map(|indices| {
+          let (pattern, found) = (&pattern, &found);
+          scope.spawn(move || {
+            indices
+              .iter()
+              .filter_map(|&i| {
+                let candidate = &found[i as usize];
+                rank(candidate, pattern).map(|score| (i, candidate.tier, score))
+              })
+              .collect::<Vec<_>>()
+          })
+        })
+        .collect();
+      workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
+    });
+    let total = hits.len();
+    *last = Some(Narrowing {
+      query: query.to_owned(),
+      found: found.len(),
+      hits: hits.iter().map(|h| h.0).collect(),
+    });
+    drop(last);
+    let order = |a: &(u32, u8, i32), b: &(u32, u8, i32)| {
+      let (ca, cb) = (&found[a.0 as usize], &found[b.0 as usize]);
+      a.1
+        .cmp(&b.1)
+        .then(b.2.cmp(&a.2))
+        .then((ca.path.len() - ca.name_at as usize).cmp(&(cb.path.len() - cb.name_at as usize)))
+        .then(ca.path.len().cmp(&cb.path.len()))
+        .then(ca.path.cmp(&cb.path))
+    };
+    if hits.len() > limit && limit > 0 {
+      hits.select_nth_unstable_by(limit - 1, order);
+      hits.truncate(limit);
+    }
+    hits.sort_unstable_by(order);
+    let paths = hits
+      .iter()
+      .map(|h| self.root.join(&*found[h.0 as usize].path))
+      .collect();
+    Matches { paths, total }
+  }
+}
+
+impl Drop for Search {
+  fn drop(&mut self) {
+    self.cancel();
+  }
+}
+
+impl Shared {
+  fn lock_queue(&self) -> MutexGuard<'_, Queue> {
+    self.queue.lock().unwrap_or_else(|e| e.into_inner())
+  }
+}
+
+fn read(found: &RwLock<Vec<Candidate>>) -> std::sync::RwLockReadGuard<'_, Vec<Candidate>> {
+  found.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn rank(candidate: &Candidate, pattern: &Pattern) -> Option<i32> {
+  let name = &candidate.path[candidate.name_at as usize..];
+  let stem = match name.rfind('.') {
+    Some(dot) if dot > 0 => &name[..dot],
+    _ => name,
+  };
+  let folders = &candidate.path[..candidate.name_at as usize];
+  let several = pattern.atoms().len() > 1;
+  let mut total = 0;
+  for atom in pattern.atoms() {
+    let in_name =
+      fuzzy::score(name, atom).map(|score| score + NAME_BONUS + if atom.equals(stem) { EXACT_NAME_BONUS } else { 0 });
+    // With several words, a folder named like one ("furet store") counts like a name that
+    // matches. Alone, the word finds the folder itself, not everything in it.
+    let named_folder = several && folders.split('/').any(|folder| atom.equals(folder));
+    let in_path = if in_name.is_none() || named_folder {
+      fuzzy::score(&candidate.path, atom).map(|score| score + if named_folder { NAME_BONUS } else { 0 })
+    } else {
+      None
+    };
+    total += in_name.max(in_path)?;
+  }
+  Some(total)
+}
+
+fn walk(shared: &Shared) {
+  loop {
+    let job = {
+      let mut queue = shared.lock_queue();
+      loop {
+        if shared.cancelled.load(Ordering::Relaxed) {
+          queue.done = true;
+          shared.changed.notify_all();
+          return;
+        }
+        if let Some(job) = queue.normal.pop().or_else(|| queue.noise.pop_front()) {
+          queue.busy += 1;
+          break job;
+        }
+        if queue.busy == 0 {
+          queue.done = true;
+          shared.changed.notify_all();
+          return;
+        }
+        queue = shared.changed.wait(queue).unwrap_or_else(|e| e.into_inner());
+      }
+    };
+    let (candidates, jobs) = list(&job, shared);
+    if !candidates.is_empty() {
+      shared
+        .found
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(candidates);
+    }
+    let mut queue = shared.lock_queue();
+    for job in jobs {
+      if job.tier > 0 {
+        queue.noise.push_back(job);
+      } else {
+        queue.normal.push(job);
+      }
+    }
+    queue.busy -= 1;
+    shared.changed.notify_all();
+  }
+}
+
+fn list(job: &Job, shared: &Shared) -> (Vec<Candidate>, Vec<Job>) {
+  let (mut candidates, mut jobs) = (Vec::new(), Vec::new());
+  let Ok(entries) = fs::read_dir(&job.dir) else {
+    return (candidates, jobs);
+  };
+  for entry in entries.flatten() {
+    let name = entry.file_name().to_string_lossy().into_owned();
+    if !shared.options.show_hidden && name.starts_with('.') {
+      continue;
+    }
+    let relative = if job.relative.is_empty() {
+      name.clone()
+    } else {
+      format!("{}/{name}", job.relative)
+    };
+    let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+    if is_dir && !is_package(&name) && same_device(&entry, shared) {
+      let tier = if NOISE.contains(&name.as_str()) { 1 } else { job.tier };
+      jobs.push(Job {
+        dir: entry.path(),
+        relative: relative.clone(),
+        tier,
+      });
+    }
+    candidates.push(Candidate {
+      name_at: (relative.len() - name.len()) as u32,
+      path: relative.into_boxed_str(),
+      tier: job.tier,
+    });
+  }
+  (candidates, jobs)
+}
+
+fn is_package(name: &str) -> bool {
+  match name.rsplit_once('.') {
+    Some((stem, ext)) if !stem.is_empty() => PACKAGES.iter().any(|p| p.eq_ignore_ascii_case(ext)),
+    _ => false,
+  }
+}
+
+#[cfg(unix)]
+fn device(metadata: &fs::Metadata) -> Option<u64> {
+  use std::os::unix::fs::MetadataExt;
+  Some(metadata.dev())
+}
+
+#[cfg(not(unix))]
+fn device(_: &fs::Metadata) -> Option<u64> {
+  None
+}
+
+fn same_device(entry: &fs::DirEntry, shared: &Shared) -> bool {
+  match shared.device {
+    Some(root) => entry.metadata().is_ok_and(|m| device(&m) == Some(root)),
+    None => true,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn tree(paths: &[&str]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for path in paths {
+      let full = dir.path().join(path);
+      if path.ends_with('/') {
+        fs::create_dir_all(&full).unwrap();
+      } else {
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(&full, "").unwrap();
+      }
+    }
+    dir
+  }
+
+  fn search(dir: &tempfile::TempDir, query: &str) -> Vec<String> {
+    let search = Search::start(dir.path(), Options::default()).unwrap();
+    search.wait();
+    search
+      .matches(query, 100)
+      .paths
+      .iter()
+      .map(|p| p.strip_prefix(dir.path()).unwrap().to_string_lossy().into_owned())
+      .collect()
+  }
+
+  #[test]
+  fn finds_everything_under_the_root() {
+    let dir = tree(&["a/b/c/deep.txt", "a/other.txt", "top.txt", "empty/"]);
+    let search = Search::start(dir.path(), Options::default()).unwrap();
+    search.wait();
+    assert_eq!(search.progress(), Progress { found: 7, done: true });
+    assert_eq!(search.matches("deep", 10).paths, [dir.path().join("a/b/c/deep.txt")]);
+    assert_eq!(search.matches("  ", 10).total, 0);
+  }
+
+  #[test]
+  fn names_beat_folders() {
+    let dir = tree(&["store/task.msgpack", "src/store.rs", "src/task-store.json"]);
+    assert_eq!(
+      search(&dir, "store"),
+      ["store", "src/store.rs", "src/task-store.json", "store/task.msgpack"]
+    );
+  }
+
+  #[test]
+  fn every_word_must_match_and_folders_narrow_it() {
+    let dir = tree(&["kinora/README.md", "other/README.md", "kinora/readme-hero.mjs"]);
+    assert_eq!(
+      search(&dir, "kinora readme"),
+      ["kinora/README.md", "kinora/readme-hero.mjs"]
+    );
+  }
+
+  #[test]
+  fn a_folder_named_like_a_word_beats_scattered_letters() {
+    let dir = tree(&["furet/src/store.rs", "demo/failure-stories.mjs"]);
+    assert_eq!(search(&dir, "furet store")[0], "furet/src/store.rs");
+  }
+
+  #[test]
+  fn build_output_comes_last() {
+    let dir = tree(&[
+      "node_modules/pkg/package.json",
+      "web/package.json",
+      "target/debug/package.json",
+    ]);
+    let found = search(&dir, "package.json");
+    assert_eq!(found[0], "web/package.json");
+    assert_eq!(found.len(), 3);
+  }
+
+  #[test]
+  fn skips_hidden_items_and_package_contents() {
+    let dir = tree(&[".git/config", "Furet.app/Contents/Info.plist", "config.yml"]);
+    assert_eq!(search(&dir, "config"), ["config.yml"]);
+    assert_eq!(search(&dir, "furet"), ["Furet.app"]);
+    let hidden = Search::start(dir.path(), Options { show_hidden: true }).unwrap();
+    hidden.wait();
+    assert_eq!(hidden.matches("config", 10).total, 2);
+  }
+
+  #[test]
+  fn limits_results_but_counts_them_all() {
+    let names: Vec<String> = (0..50).map(|i| format!("file{i}.txt")).collect();
+    let dir = tree(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    let search = Search::start(dir.path(), Options::default()).unwrap();
+    search.wait();
+    let matches = search.matches("file", 10);
+    assert_eq!(matches.paths.len(), 10);
+    assert_eq!(matches.total, 50);
+  }
+
+  #[test]
+  fn narrowing_gives_the_same_results_as_a_fresh_query() {
+    let dir = tree(&["src/browser.rs", "src/brew.rs", "docs/brownies.md", "bin/b.sh"]);
+    let search = Search::start(dir.path(), Options::default()).unwrap();
+    search.wait();
+    for query in ["b", "br", "bro", "brow", "browser", "br"] {
+      let narrowed = search.matches(query, 10);
+      let fresh = Search::start(dir.path(), Options::default()).unwrap();
+      fresh.wait();
+      assert_eq!(narrowed, fresh.matches(query, 10), "{query}");
+    }
+  }
+
+  #[test]
+  fn cancel_ends_the_walk() {
+    let dir = tree(&["a/b/c.txt"]);
+    let search = Search::start(dir.path(), Options::default()).unwrap();
+    search.cancel();
+    search.wait();
+    assert!(search.progress().done);
+  }
+
+  #[test]
+  fn a_file_is_not_a_search_root() {
+    let dir = tree(&["file.txt"]);
+    assert!(Search::start(&dir.path().join("file.txt"), Options::default()).is_err());
+  }
+}

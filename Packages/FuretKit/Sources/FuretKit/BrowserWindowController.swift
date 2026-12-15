@@ -3,6 +3,7 @@ import AppKit
 extension NSToolbarItem.Identifier {
   static let back = NSToolbarItem.Identifier("back")
   static let forward = NSToolbarItem.Identifier("forward")
+  static let search = NSToolbarItem.Identifier("search")
 }
 
 /// A browser window: the sidebar and one folder, with back and forward in the toolbar.
@@ -44,6 +45,8 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
     }
     browser.didNavigate = { [weak self] path in
       self?.sidebar.highlight(path)
+      let name = FileManager.default.displayName(atPath: path)
+      self?.browser.searchItem?.searchField.placeholderString = String(localized: "Search “\(name)”", bundle: .module)
       self?.window?.toolbar?.validateVisibleItems()
     }
     browser.start()
@@ -64,8 +67,26 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
 
   // MARK: Toolbar
 
+  /// Searches the shown folder and everything under it as you type.
+  private func searchItem() -> NSSearchToolbarItem {
+    let item = NSSearchToolbarItem(itemIdentifier: .search)
+    let field = item.searchField
+    field.sendsSearchStringImmediately = true
+    field.delegate = browser
+    field.target = browser
+    field.action = #selector(BrowserController.searchFieldChanged(_:))
+    if let dir = browser.listing?.dir() {
+      field.placeholderString = String(
+        localized: "Search “\(FileManager.default.displayName(atPath: dir))”",
+        bundle: .module
+      )
+    }
+    browser.searchItem = item
+    return item
+  }
+
   public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.toggleSidebar, .sidebarTrackingSeparator, .back, .forward]
+    [.toggleSidebar, .sidebarTrackingSeparator, .back, .forward, .flexibleSpace, .search]
   }
 
   public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -77,6 +98,7 @@ public final class BrowserWindowController: NSWindowController, NSToolbarDelegat
     itemForItemIdentifier identifier: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
+    if identifier == .search { return searchItem() }
     let (label, symbol, action): (String, String, Selector)
     switch identifier {
     case .back:

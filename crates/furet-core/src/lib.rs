@@ -1,7 +1,9 @@
-//! Furet's UI-free core: directory listing, sorting, file operations and what is
-//! remembered between launches, later the search index. Shared by every platform's UI.
+//! Furet's UI-free core: directory listing, sorting, file operations, fuzzy search and what
+//! is remembered between launches. Shared by every platform's UI.
 
+pub mod fuzzy;
 pub mod ops;
+pub mod search;
 pub mod store;
 
 use std::cmp::Ordering;
@@ -99,23 +101,38 @@ pub fn read_dir(path: &Path, options: ListOptions) -> io::Result<Vec<Entry>> {
     // Symlink targets are followed for size and date, but the entry keeps its own kind.
     let metadata = fs::metadata(dirent.path()).or_else(|_| dirent.metadata());
     let Ok(metadata) = metadata else { continue };
-    let kind = if file_type.is_symlink() {
-      EntryKind::Symlink
-    } else if file_type.is_dir() {
-      EntryKind::Dir
-    } else {
-      EntryKind::File
-    };
-    entries.push(Entry {
-      extension: extension(&name),
-      name,
-      path: dirent.path(),
-      kind,
-      size: if metadata.is_dir() { 0 } else { metadata.len() },
-      modified: metadata.modified().ok(),
-    });
+    entries.push(entry(name, dirent.path(), file_type, &metadata));
   }
   Ok(entries)
+}
+
+/// One item by its path, read like `read_dir` reads a folder's children.
+pub fn entry_at(path: &Path) -> io::Result<Entry> {
+  let own = fs::symlink_metadata(path)?;
+  let metadata = fs::metadata(path).unwrap_or_else(|_| own.clone());
+  let name = path.file_name().map_or_else(
+    || path.to_string_lossy().into_owned(),
+    |n| n.to_string_lossy().into_owned(),
+  );
+  Ok(entry(name, path.to_path_buf(), own.file_type(), &metadata))
+}
+
+fn entry(name: String, path: PathBuf, file_type: fs::FileType, metadata: &fs::Metadata) -> Entry {
+  let kind = if file_type.is_symlink() {
+    EntryKind::Symlink
+  } else if file_type.is_dir() {
+    EntryKind::Dir
+  } else {
+    EntryKind::File
+  };
+  Entry {
+    extension: extension(&name),
+    name,
+    path,
+    kind,
+    size: if metadata.is_dir() { 0 } else { metadata.len() },
+    modified: metadata.modified().ok(),
+  }
 }
 
 pub fn sort(entries: &mut [Entry], sort: Sort) {

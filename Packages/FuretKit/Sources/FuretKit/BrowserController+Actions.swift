@@ -208,7 +208,13 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     case #selector(renameSelection(_:)):
       return count == 1
     case #selector(paste(_:)), #selector(pasteAndMove(_:)):
-      return listing != nil && NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: nil)
+      return listing != nil && search?.showsResults != true
+        && NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: nil)
+    case #selector(newFolder(_:)):
+      // Results have no folder of their own to create in.
+      return listing != nil && search?.showsResults != true
+    case #selector(find(_:)):
+      return searchItem != nil
     case #selector(goBack(_:)):
       return history.canGoBack
     case #selector(goForward(_:)):
@@ -318,7 +324,8 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
   }
 
   func controlTextDidEndEditing(_ notification: Notification) {
-    guard let field = notification.object as? NSTextField, let renaming else { return }
+    guard let field = notification.object as? NSTextField, field !== searchItem?.searchField, let renaming
+    else { return }
     self.renaming = nil
     field.isEditable = false
     view.window?.makeFirstResponder(table)
@@ -334,6 +341,7 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
 
   /// Escape cancels the rename.
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if control === searchItem?.searchField { return moveFromSearchField(selector) }
     guard selector == #selector(NSResponder.cancelOperation(_:)), let renaming else { return false }
     textView.string = renaming.name
     view.window?.makeFirstResponder(table)

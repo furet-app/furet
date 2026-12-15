@@ -22,13 +22,14 @@ extension BrowserController: NSTableViewDataSource, NSTableViewDelegate {
 
   func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
     guard let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
-      let column = Column(rawValue: key)
+      let sortKey = Column(rawValue: key)?.sortKey
     else { return }
-    headerSortChanged(column.sortKey, ascending: descriptor.ascending)
+    headerSortChanged(sortKey, ascending: descriptor.ascending)
   }
 
   func tableViewSelectionDidChange(_ notification: Notification) {
     updateStatus()
+    if search?.showsResults == true { showSelectedPath() }
     refreshPreview()
   }
 

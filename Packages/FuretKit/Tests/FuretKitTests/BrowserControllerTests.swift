@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import FuretCore
 import Testing
 
@@ -105,5 +105,76 @@ struct StateFileTests {
     let reopened = options.openStore()
 
     #expect(try reopened.folderSort(dir: "/a") == FolderSort(key: .size, ascending: false))
+  }
+}
+
+struct SearchTests {
+  private func browser(_ folder: TempFolder) async throws -> BrowserController {
+    let browser = BrowserController(options: LaunchOptions(directory: folder.path), store: try Store.inMemory())
+    _ = browser.view
+    await browser.navigate(to: folder.path)
+    return browser
+  }
+
+  private func names(_ browser: BrowserController) -> [String] {
+    (0..<browser.table.numberOfRows).compactMap { browser.row($0)?.name }
+  }
+
+  /// Types `query` once the walk is over, so results don't depend on its timing.
+  private func search(_ browser: BrowserController, _ query: String) async {
+    await browser.setSearchQuery(String(query.prefix(1)))
+    browser.search?.core.wait()
+    await browser.setSearchQuery(query)
+  }
+
+  @Test func findsItemsDeepInsideTheFolder() async throws {
+    let folder = try TempFolder(files: ["notes.txt": 1], folders: ["inner", "inner/deeper"])
+    try Data().write(to: URL(fileURLWithPath: folder.path + "/inner/deeper/report.pdf"))
+    let browser = try await browser(folder)
+
+    await search(browser, "report")
+
+    #expect(names(browser) == ["report.pdf"])
+    #expect(browser.search?.showsResults == true)
+    let folderColumn = browser.table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("folder"))
+    #expect(folderColumn?.isHidden == false)
+    #expect(Format.folder(of: folder.path + "/inner/deeper/report.pdf", under: folder.path) == "inner/deeper")
+  }
+
+  @Test func clearingTheQueryShowsTheFolderAgain() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1, "b.txt": 1], folders: ["inner"])
+    let browser = try await browser(folder)
+    await search(browser, "b")
+    #expect(names(browser) == ["b.txt"])
+
+    await browser.setSearchQuery("")
+
+    #expect(names(browser) == ["inner", "a.txt", "b.txt"])
+    #expect(browser.table.sortDescriptors.first?.key == "name")
+    #expect(browser.search != nil)
+  }
+
+  @Test func sortingResultsDoesNotChangeTheFolderSort() async throws {
+    let folder = try TempFolder(files: ["a1.txt": 1, "a2.txt": 5], folders: [])
+    let browser = try await browser(folder)
+    await search(browser, "a")
+    await browser.resort(.size, ascending: false)
+    #expect(names(browser) == ["a2.txt", "a1.txt"])
+
+    await browser.setSearchQuery("")
+
+    #expect(browser.sortKey == .name)
+    #expect(try browser.store.folderSort(dir: folder.path) == FolderSort(key: .name, ascending: true))
+  }
+
+  @Test func leavingTheFolderEndsTheSearch() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1], folders: ["inner"])
+    let browser = try await browser(folder)
+    await search(browser, "a")
+
+    await browser.navigate(to: folder.path + "/inner")
+
+    #expect(browser.search == nil)
+    #expect(browser.table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("folder"))?.isHidden == true)
   }
 }

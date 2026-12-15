@@ -9,13 +9,23 @@ public struct LaunchOptions: Sendable {
   public var bench: Bench.Mode?
   /// `FURET_SNAPSHOT=<png>` captures the window once it settled, then quits.
   public var snapshot: String?
+  /// `FURET_SEARCH=<query>` types a search once the folder is open: with `FURET_BENCH`, times
+  /// the walk and each keystroke; with `FURET_SNAPSHOT`, captures the results.
+  public var search: String?
   /// Where folder sorts are remembered; nil remembers nothing past this run.
   public var stateFile: String?
 
-  public init(directory: String, bench: Bench.Mode? = nil, snapshot: String? = nil, stateFile: String? = nil) {
+  public init(
+    directory: String,
+    bench: Bench.Mode? = nil,
+    snapshot: String? = nil,
+    search: String? = nil,
+    stateFile: String? = nil
+  ) {
     self.directory = directory
     self.bench = bench
     self.snapshot = snapshot
+    self.search = search
     self.stateFile = stateFile
   }
 
@@ -34,6 +44,7 @@ public struct LaunchOptions: Sendable {
       directory: env["FURET_DIR"] ?? FileManager.default.homeDirectoryForCurrentUser.path,
       bench: bench,
       snapshot: snapshot,
+      search: env["FURET_SEARCH"],
       stateFile: stateFile
     )
   }

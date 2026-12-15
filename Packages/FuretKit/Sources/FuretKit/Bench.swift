@@ -105,6 +105,37 @@ public final class Bench: NSObject {
   }
 }
 
+extension Bench {
+  /// `FURET_SEARCH`: types `query` a key at a time once the walk is over, timing each keystroke
+  /// until the window shows its results.
+  static func search(_ browser: BrowserController, _ query: String, timed: Bool) async {
+    let started = ContinuousClock.now
+    await browser.setSearchQuery(String(query.prefix(1)))
+    guard let core = browser.search?.core else { return }
+    await Task.detached { core.wait() }.value
+    let walked = ContinuousClock.now - started
+    var keystrokes: [Duration] = []
+    for length in 1...query.count {
+      let typed = ContinuousClock.now
+      await browser.setSearchQuery(String(query.prefix(length)))
+      // Until the window shows the results: layout and drawing included.
+      browser.view.window?.displayIfNeeded()
+      keystrokes.append(ContinuousClock.now - typed)
+    }
+    browser.searchItem?.searchField.stringValue = query
+    browser.search?.progress = core.progress()
+    browser.updateStatus()
+    guard timed else { return }
+    keystrokes.sort()
+    let progress = core.progress()
+    print(
+      "BENCH search: walk \(Format.ms(walked)) for \(progress.found) items, \(browser.search?.total ?? 0) matches"
+        + " for \"\(query)\"; keystroke p50 \(Format.ms(keystrokes[keystrokes.count / 2])),"
+        + " max \(Format.ms(keystrokes.last ?? .zero))"
+    )
+  }
+}
+
 /// `FURET_SNAPSHOT=<png>`: selects a few rows, lets thumbnails land, captures the window and quits.
 enum Snapshot {
   static func take(of browser: BrowserController, to path: String) {

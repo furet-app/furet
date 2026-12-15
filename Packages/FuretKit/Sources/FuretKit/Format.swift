@@ -46,6 +46,14 @@ enum Format {
     return package
   }
 
+  /// Where a search result is: its folder under the searched one, or the searched one's name.
+  static func folder(of path: String, under scope: String) -> String {
+    let parent = (path as NSString).deletingLastPathComponent
+    let prefix = scope.hasSuffix("/") ? scope : scope + "/"
+    guard parent.hasPrefix(prefix) else { return FileManager.default.displayName(atPath: parent) }
+    return String(parent.dropFirst(prefix.count))
+  }
+
   static func ms(_ duration: Duration) -> String {
     let (seconds, attoseconds) = duration.components
     return String(format: "%.1f ms", Double(seconds) * 1000 + Double(attoseconds) / 1e15)
