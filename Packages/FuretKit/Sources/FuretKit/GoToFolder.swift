@@ -27,6 +27,10 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   private let here: String?
   private let choose: (GoToDestination, Bool) -> Void
   private var generation = 0
+  /// The query `suggestions` were found for.
+  private var shownQuery: String?
+  /// A Return typed before the suggestions caught up with the field; carries `newTab`.
+  private var pendingGo: Bool?
   private var closed = false
   var didClose: (() -> Void)?
 
@@ -65,6 +69,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     panel.contentView = background
 
     field.placeholderString = String(localized: "Go to Folder", bundle: .module)
+    field.setAccessibilityIdentifier("goToFolder")
     field.font = .systemFont(ofSize: 20)
     field.isBordered = false
     field.drawsBackground = false
@@ -153,9 +158,14 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     }.value
     guard generation == self.generation, !closed else { return }
     suggestions = found
+    shownQuery = query
     table.reloadData()
     if !found.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     resize()
+    if let newTab = pendingGo {
+      pendingGo = nil
+      go(newTab: newTab)
+    }
   }
 
   /// Grows down from the field to fit the suggestions.
@@ -201,6 +211,10 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
 
   /// A typed file path goes to its folder and selects it; otherwise the selected suggestion.
   func go(newTab: Bool) {
+    guard shownQuery == field.stringValue else {
+      pendingGo = newTab
+      return
+    }
     let typed = (field.stringValue.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
     var isDirectory: ObjCBool = false
     let destination: GoToDestination
@@ -219,9 +233,12 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   }
 
   @objc private func clicked() {
-    guard table.clickedRow >= 0 else { return }
-    table.selectRowIndexes([table.clickedRow], byExtendingSelection: false)
-    go(newTab: NSApp.currentEvent?.modifierFlags.contains(.command) == true)
+    guard suggestions.indices.contains(table.clickedRow) else { return }
+    close()
+    choose(
+      GoToDestination(folder: suggestions[table.clickedRow]),
+      NSApp.currentEvent?.modifierFlags.contains(.command) == true
+    )
   }
 
   // MARK: Table

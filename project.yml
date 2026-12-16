@@ -60,3 +60,23 @@ targets:
         - name: Build furet-core
           script: '"${PROJECT_DIR}/scripts/build-core.sh"'
           settingsTarget: Furet
+
+  # Drives the Debug app with real clicks and keys. Its own scheme: it takes over the mouse and
+  # needs Automation Mode (`automationmodetool`).
+  FuretUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Apps/macOSUITests
+    dependencies:
+      - target: Furet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.furet.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Furet
+        # XCTestCase's initializers are nonisolated; the tests opt into the main actor.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+    scheme:
+      testTargets:
+        - FuretUITests

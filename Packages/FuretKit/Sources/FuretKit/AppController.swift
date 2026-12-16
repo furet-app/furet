@@ -11,6 +11,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var terminating = false
   /// Furet > Check for Updates: the updater lives in the app target, release builds only.
   public var checkForUpdates: (target: AnyObject, action: Selector)?
+  #if DEBUG
+    var control: ControlServer?
+  #endif
 
   public convenience init(options: LaunchOptions) {
     self.init(options: options, store: options.openStore())
@@ -24,6 +27,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   public func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.mainMenu = MainMenu.make(checkForUpdates: checkForUpdates)
+    #if DEBUG
+      startControl()
+    #endif
     launch()
     NSApp.activate()
   }
@@ -94,7 +100,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     scheduleSave()
   }
 
-  private func controller(for window: NSWindow) -> BrowserWindowController? {
+  func controller(for window: NSWindow) -> BrowserWindowController? {
     windows.first { $0.window === window }
   }
 

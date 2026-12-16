@@ -34,6 +34,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   override func loadView() {
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("place"))
     outline.addTableColumn(column)
+    outline.setAccessibilityIdentifier("sidebar")
     outline.outlineTableColumn = column
     outline.headerView = nil
     outline.style = .sourceList

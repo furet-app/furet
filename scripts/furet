@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Sends one command to the app started by scripts/run.sh and prints its reply; exits 1 on an
+# error reply. `scripts/furet help` lists the commands. `snapshot <png>` is done here: the shell
+# captures the region the app reports, so the app needs no Screen Recording permission.
+set -euo pipefail
+
+socket="${FURET_CONTROL:-${TMPDIR:-/tmp}/furet-control.sock}"
+[[ -S $socket ]] || { echo "error: nothing listens on $socket, start the app with scripts/run.sh" >&2; exit 1; }
+
+send() {
+  local reply
+  reply=$(printf '%s\n' "$*" | nc -U "$socket")
+  [[ -n $reply ]] || { echo "error: no reply, the app may have quit: scripts/run.sh" >&2; return 1; }
+  printf '%s\n' "$reply"
+  [[ $reply != error:* ]]
+}
+
+if [[ ${1:-} == snapshot ]]; then
+  [[ -n ${2:-} ]] || { echo "usage: scripts/furet snapshot <png>" >&2; exit 2; }
+  region=$(send region)
+  screencapture -x -R"$region" "$2"
+  echo "$2"
+else
+  send "$@"
+fi

@@ -96,6 +96,18 @@ struct GoToFolderTests {
     #expect(panel.suggestions == [folder.path + "/photos"])
   }
 
+  @Test func returnBeforeTheSuggestionsCatchUpWaitsForThem() async throws {
+    let folder = try TempFolder(files: [:], folders: ["projects", "photos"])
+    let (panel, choices) = await panel(try Store.inMemory(), typing: folder.path + "/pro")
+    panel.field.stringValue = folder.path + "/ph"
+
+    panel.go(newTab: false)
+    #expect(choices.made.isEmpty)
+
+    await panel.update()
+    #expect(choices.made == [GoToDestination(folder: folder.path + "/photos")])
+  }
+
   @Test func aTypedFileOpensItsFolderAndSelectsIt() async throws {
     let folder = try TempFolder(files: ["notes.txt": 1])
     let (panel, choices) = await panel(try Store.inMemory(), typing: folder.path + "/notes.txt")

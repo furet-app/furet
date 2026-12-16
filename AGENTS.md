@@ -19,6 +19,14 @@
 - SQLite is the system library on macOS and Linux, bundled only on Windows: bundling it adds ~3 MB to the universal binary.
 - Table performance: cells lay out by hand (Auto Layout in 100+ cells costs ~15 ms per reload), sorts and search results refill the realized rows instead of `reloadData`, nothing in a cell touches the disk. Budgets in Release: on 100k entries, scroll at 120 fps with no frame over 8.4 ms; on 400k items, a search keystroke under ~20 ms with the redraw. Measure with `FURET_BENCH` before and after table or search changes.
 
+## Checking changes in the app
+
+Check every UI change in the running app, not only in unit tests:
+
+- `scripts/run.sh [--no-build] [FURET_VAR=value...]` builds the Debug app and opens it in the background (output in `build/run.log`); add `FURET_STATE=memory` to leave the dev state untouched.
+- `scripts/furet <command>` drives it through a socket (Debug builds only, `Control.swift`): `state` (windows, tabs, focus, Go to Folder, sheets as JSON), `rows`, `go`, `select`, `menu`, `key cmd+shift+g`, `type`, `wait`, `snapshot <png>`, `quit`. Add a command there when a check needs one.
+- `FuretUITests` (its own scheme) clicks and types in the app with XCTest: double-click, tabs, Go to Folder, search. It needs macOS Automation Mode and takes over the mouse while it runs.
+
 ## Releases
 
 `scripts/release.sh` builds the version in `project.yml`: bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (what Sparkle compares) for every release. It notarizes and staples the app and its DMG, writes the appcast and leaves everything in `build/release/<version>`; `--publish` creates the GitHub release `v<version>` from a clean, pushed `HEAD`. It needs the notarytool profile `furet-notary` and the Sparkle EdDSA key `furet` in the keychain. Installed apps read `releases/latest/download/appcast.xml` of `furet-app/furet`.
@@ -29,6 +37,8 @@
 - `FURET_BENCH=1`: scrolls 1200 frames, sorts by each key, prints `BENCH` lines and quits; `FURET_BENCH=sort` only sorts, for Instruments.
 - `FURET_SEARCH=<query>`: types a search once the walk is done; with `FURET_BENCH=1`, prints keystroke timings.
 - `FURET_SNAPSHOT=<png>`: captures the window and quits.
+- `FURET_STATE=<file>|memory`: another state file, or none.
+- `FURET_CONTROL=<socket>`: the control socket `scripts/run.sh` sets (Debug builds only).
 
 Bench and snapshot runs use an in-memory store, so they never change what is remembered.
 
@@ -43,6 +53,9 @@ xcodebuild -project Furet.xcodeproj -scheme Furet -destination 'platform=macOS' 
 xcodebuild -project Furet.xcodeproj -scheme Furet -destination 'platform=macOS' \
   -derivedDataPath build/DerivedData test | xcbeautify    # package tests through the scheme
 swift test --package-path Packages/FuretKit               # same tests, no Xcode project
+xcodebuild -project Furet.xcodeproj -scheme FuretUITests -destination 'platform=macOS' \
+  -derivedDataPath build/DerivedData test | xcbeautify    # UI tests, real clicks
+scripts/run.sh FURET_STATE=memory && scripts/furet state  # the Debug app, driven from the shell
 swift format format --in-place --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
 swift format lint --strict --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
 cargo run --release -p furet-core --example bench_list -- <dir>          # listing and sort timings

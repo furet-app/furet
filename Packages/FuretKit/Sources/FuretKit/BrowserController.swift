@@ -115,6 +115,8 @@ final class BrowserController: NSViewController {
     scrollView.hasVerticalScroller = true
     scrollView.autohidesScrollers = true
 
+    pathControl.setAccessibilityIdentifier("path")
+    statusLabel.setAccessibilityIdentifier("status")
     pathControl.pathStyle = .standard
     pathControl.controlSize = .small
     pathControl.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -165,6 +167,7 @@ final class BrowserController: NSViewController {
       if column == .size { tableColumn.headerCell.alignment = .right }
       table.addTableColumn(tableColumn)
     }
+    table.setAccessibilityIdentifier("files")
     table.style = .fullWidth
     table.rowSizeStyle = .custom
     table.rowHeight = 24

@@ -108,6 +108,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   private func searchItem() -> NSSearchToolbarItem {
     let item = NSSearchToolbarItem(itemIdentifier: .search)
     let field = item.searchField
+    field.setAccessibilityIdentifier("search")
     field.sendsSearchStringImmediately = true
     field.delegate = browser
     field.target = browser
