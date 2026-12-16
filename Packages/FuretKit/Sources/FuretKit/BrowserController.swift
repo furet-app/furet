@@ -57,7 +57,7 @@ final class BrowserController: NSViewController {
   private(set) var history = History()
   private var rowCache: [Int: Row] = [:]
   private var available: Int64?
-  private var watcher: FolderWatcher?
+  private(set) var watcher: FolderWatcher?
   private var sortGeneration = 0
   private var reloading = false
   private var reloadAgain = false
@@ -270,6 +270,7 @@ final class BrowserController: NSViewController {
         table.scrollRowToVisible(Int(index))
       }
       watch(dir)
+      watcher?.inside = []
       view.layoutSubtreeIfNeeded()
       let display = ContinuousClock.now - shown
       log.info(
@@ -318,7 +319,7 @@ final class BrowserController: NSViewController {
     refreshPreview()
   }
 
-  private func watch(_ dir: String) {
+  func watch(_ dir: String) {
     guard watcher?.path != (dir as NSString).standardizingPath else { return }
     watcher = FolderWatcher(path: dir) { [weak self] change in
       switch change {
@@ -437,14 +438,19 @@ final class BrowserController: NSViewController {
     guard let current = listing else { return }
     let dir = current.dir()
     let (key, ascending, showHidden) = (sortKey, self.ascending, self.showHidden)
+    let expanded = current.expandedPaths()
     let result = await Task.detached {
-      (try? Listing.open(dir: dir, key: key, ascending: ascending, showHidden: showHidden), Self.availableCapacity(dir))
+      let fresh = try? Listing.open(dir: dir, key: key, ascending: ascending, showHidden: showHidden)
+      let shown =
+        expanded.isEmpty ? fresh : fresh?.expanded(paths: expanded, recursive: false, key: key, ascending: ascending)
+      return (shown, Self.availableCapacity(dir))
     }.value
     guard listing === current, let fresh = result.0 else { return }
     sortGeneration += 1
     available = result.1
     let origin = scrollView.contentView.bounds.origin
     replace(with: fresh, select: select ?? selectedPaths, keepRowViews: false)
+    watcher?.inside = Set(fresh.expandedPaths())
     if let select, !select.isEmpty, let first = table.selectedRowIndexes.first {
       table.scrollRowToVisible(first)
     } else {
@@ -459,7 +465,13 @@ final class BrowserController: NSViewController {
     self.listing = listing
     rowCache.removeAll()
     if keepRowViews {
-      if table.numberOfRows != Int(listing.len()) { table.noteNumberOfRowsChanged() }
+      if table.numberOfRows != Int(listing.len()) {
+        // Without this, new rows fade in, and stay transparent while the window is not displayed.
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = 0
+          table.noteNumberOfRowsChanged()
+        }
+      }
       refillRealizedRows()
     } else {
       table.reloadData()
@@ -484,6 +496,13 @@ final class BrowserController: NSViewController {
     cell.objectValue = entry.path
     switch column {
     case .name:
+      let folder = Format.isFolder(entry)
+      let outline = search?.showsResults != true
+      (cell as? FileCell)?.showOutline(
+        depth: Int(entry.depth),
+        expanded: outline && folder ? entry.expanded : nil,
+        reservesDisclosure: outline
+      )
       cell.textField?.stringValue = entry.name
       cell.imageView?.image = Icons.shared.icon(for: entry) { [weak cell] image in
         if cell?.objectValue as? String == entry.path { cell?.imageView?.image = image }
@@ -511,7 +530,7 @@ final class BrowserController: NSViewController {
       statusLabel.stringValue = search.status(selected: table.numberOfSelectedRows)
       return
     }
-    let total = Int(listing?.len() ?? 0)
+    let total = Int(listing?.rootLen() ?? 0)
     let selected = table.numberOfSelectedRows
     var text =
       selected > 0

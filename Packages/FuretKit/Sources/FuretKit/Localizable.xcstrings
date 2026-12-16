@@ -11,6 +11,46 @@
         }
       }
     },
+    "%@ Info": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Infos sur %@"
+          }
+        }
+      }
+    },
+    "%@ bytes (%@ on disk)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ octets (%2$@ sur le disque)"
+          }
+        }
+      }
+    },
+    "%@ bytes (%@ on disk) for %@ items": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ octets (%2$@ sur le disque) pour %3$@ éléments"
+          }
+        }
+      }
+    },
+    "%@ bytes (%@ on disk) for 1 item": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ octets (%2$@ sur le disque) pour 1 élément"
+          }
+        }
+      }
+    },
     "%lld items": {
       "localizations": {
         "en": {
@@ -171,6 +211,26 @@
         }
       }
     },
+    "Calculating…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calcul en cours…"
+          }
+        }
+      }
+    },
+    "Calculating… %@ items so far": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calcul en cours… %@ éléments pour l’instant"
+          }
+        }
+      }
+    },
     "Check for Updates…": {
       "localizations": {
         "fr": {
@@ -187,6 +247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fermer la fenêtre"
+          }
+        }
+      }
+    },
+    "Compress": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresser"
           }
         }
       }
@@ -211,12 +281,32 @@
         }
       }
     },
+    "Couldn't eject “%@”": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’éjecter « %@ »"
+          }
+        }
+      }
+    },
     "Couldn't open “%@”": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Impossible d’ouvrir « %@ »"
+          }
+        }
+      }
+    },
+    "Created:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Création :"
           }
         }
       }
@@ -267,6 +357,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Édition"
+          }
+        }
+      }
+    },
+    "Eject": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Éjecter"
+          }
+        }
+      }
+    },
+    "Eject “%@”": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Éjecter « %@ »"
           }
         }
       }
@@ -341,6 +451,16 @@
         }
       }
     },
+    "Get Info": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire les informations"
+          }
+        }
+      }
+    },
     "Go": {
       "localizations": {
         "fr": {
@@ -411,6 +531,16 @@
         }
       }
     },
+    "Kind:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type :"
+          }
+        }
+      }
+    },
     "Locations": {
       "localizations": {
         "fr": {
@@ -437,6 +567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Placer dans le Dock"
+          }
+        }
+      }
+    },
+    "Modified:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modification :"
           }
         }
       }
@@ -641,12 +781,32 @@
         }
       }
     },
+    "Share…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager…"
+          }
+        }
+      }
+    },
     "Show All": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Tout afficher"
+          }
+        }
+      }
+    },
+    "Show Content": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le contenu"
           }
         }
       }
@@ -677,6 +837,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taille"
+          }
+        }
+      }
+    },
+    "Size:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille :"
           }
         }
       }
@@ -721,12 +891,32 @@
         }
       }
     },
+    "Version:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version :"
+          }
+        }
+      }
+    },
     "View": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Présentation"
+          }
+        }
+      }
+    },
+    "Where:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emplacement :"
           }
         }
       }

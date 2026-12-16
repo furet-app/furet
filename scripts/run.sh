@@ -29,14 +29,17 @@ pkill -f "$app/Contents/MacOS/Furet" && sleep 0.5 || true
 rm -f "$socket"
 mkdir -p build
 open -n -a "$app" "${envs[@]}" --stdout "$log" --stderr "$log"
-# Ready once a window is key: keys sent before that are lost.
+# Ready once a window is key: keys sent before that are lost. With the screen locked the app
+# never becomes active, so a window shown for 2 s will do: the socket then acts without focus.
+shown=0
 for _ in $(seq 100); do
-  if [[ -S $socket ]] && scripts/furet state 2>/dev/null | grep -q '"key" : true'; then
+  state=$([[ -S $socket ]] && scripts/furet state 2>/dev/null || true)
+  if grep -q '"key" : true' <<<"$state" || { grep -q '"tabs"' <<<"$state" && ((++shown > 20)); }; then
     scripts/furet wait >/dev/null
     echo "Furet Dev is running: scripts/furet help"
     exit 0
   fi
   sleep 0.1
 done
-echo "error: Furet Dev has no key window after 10 s, see $log" >&2
+echo "error: Furet Dev shows no window after 10 s, see $log" >&2
 exit 1

@@ -36,6 +36,39 @@ struct BrowserControllerTests {
     (0..<browser.table.numberOfRows).compactMap { browser.row($0)?.name }
   }
 
+  @Test func showsFolderContentInlineAndKeepsItOnReload() async throws {
+    let folder = try TempFolder(files: ["z.txt": 1], folders: ["src", "src/core"])
+    try Data().write(to: URL(fileURLWithPath: folder.path + "/src/main.rs"))
+    let browser = try await browser(folder)
+
+    await browser.setExpanded([folder.path + "/src"], true)
+    #expect(names(browser) == ["src", "core", "main.rs", "z.txt"])
+    #expect(browser.row(0)?.expanded == true && browser.row(1)?.depth == 1)
+    #expect(browser.statusLabel.stringValue.hasPrefix("2 items"))
+
+    try Data().write(to: URL(fileURLWithPath: folder.path + "/src/new.txt"))
+    browser.requestReload()
+    await browser.settled()
+    #expect(names(browser) == ["src", "core", "main.rs", "new.txt", "z.txt"])
+
+    browser.table.selectRowIndexes([2], byExtendingSelection: false)
+    await browser.setExpanded([folder.path + "/src"], false)
+    #expect(names(browser) == ["src", "z.txt"])
+    #expect(browser.selectedPaths == [folder.path + "/src"])
+  }
+
+  @Test func leftArrowInsideAFolderSelectsIt() async throws {
+    let folder = try TempFolder(files: [:], folders: ["src", "src/core"])
+    let browser = try await browser(folder)
+    await browser.setExpanded([folder.path + "/src"], true)
+    browser.table.selectRowIndexes([1], byExtendingSelection: false)
+
+    browser.collapseSelection()
+
+    #expect(browser.selectedPaths == [folder.path + "/src"])
+    #expect(names(browser) == ["src", "core"])
+  }
+
   @Test func listsFoldersFirstThenNaturalOrder() async throws {
     let folder = try TempFolder(files: ["file10.txt": 1, "file2.txt": 1], folders: ["zeta"])
     let browser = try await browser(folder)

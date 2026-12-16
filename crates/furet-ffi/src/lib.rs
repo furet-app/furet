@@ -1,12 +1,12 @@
 //! UniFFI surface of furet-core for the Swift UI. The listing stays in Rust:
 //! Swift only pulls the rows the table shows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, jump, ops, search, store};
+use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, jump, ops, search, size, store};
 
 uniffi::setup_scaffolding!();
 
@@ -42,16 +42,42 @@ pub struct Row {
   pub size: u64,
   /// Seconds since the Unix epoch.
   pub modified: Option<f64>,
+  /// 0 in the listed folder, 1 in a folder expanded in it, and so on.
+  pub depth: u32,
+  pub expanded: bool,
 }
 
-/// One folder's entries, sorted. Immutable: a sort makes a new listing, so it can run
-/// off the main thread while the table keeps reading the current one. Listings of one
-/// folder share its entries and differ only in their order.
+/// A recursive expansion stops adding folders past this many new rows.
+const EXPANSION_LIMIT: usize = 100_000;
+
+/// A folder whose entries the listing shows: the listed one, or one expanded inline.
+#[derive(Clone)]
+struct Folder {
+  path: PathBuf,
+  entries: Arc<Vec<Entry>>,
+  /// Its entries' indices, sorted.
+  order: Arc<Vec<u32>>,
+}
+
+/// One row: an entry of a folder.
+#[derive(Clone, Copy)]
+struct Item {
+  folder: u32,
+  entry: u32,
+  depth: u32,
+  expanded: bool,
+}
+
+/// One folder's entries, sorted, with the folders expanded in it shown under their row.
+/// Immutable: a sort or an expansion makes a new listing, so it can run off the main thread
+/// while the table keeps reading the current one. Listings share the entries they read.
 #[derive(uniffi::Object)]
 pub struct Listing {
   dir: PathBuf,
-  entries: Arc<Vec<Entry>>,
-  order: Vec<u32>,
+  options: ListOptions,
+  /// The listed folder first, then the expanded ones.
+  folders: Vec<Folder>,
+  rows: Vec<Item>,
 }
 
 #[uniffi::export]
@@ -59,48 +85,119 @@ impl Listing {
   /// Reads `dir` and sorts it.
   #[uniffi::constructor]
   pub fn open(dir: String, key: SortKey, ascending: bool, show_hidden: bool) -> Result<Arc<Self>, FuretError> {
-    let entries = furet_core::read_dir(Path::new(&dir), ListOptions { show_hidden })?;
-    let order = (0..entries.len() as u32).collect();
-    Ok(Arc::new(Self::with_order(
-      dir.into(),
-      Arc::new(entries),
-      order,
-      key,
-      ascending,
-    )))
+    let options = ListOptions { show_hidden };
+    let entries = furet_core::read_dir(Path::new(&dir), options)?;
+    let root = Folder::sorted(dir.clone().into(), entries, core_sort(key, ascending));
+    Ok(Arc::new(Self::new(dir.into(), options, vec![root])))
   }
 
+  /// Every folder sorted again, from its current order: ties keep their place, like Finder.
   pub fn sorted(&self, key: SortKey, ascending: bool) -> Arc<Listing> {
-    Arc::new(Self::with_order(
-      self.dir.clone(),
-      self.entries.clone(),
-      self.order.clone(),
-      key,
-      ascending,
-    ))
+    let sort = core_sort(key, ascending);
+    let folders = self
+      .folders
+      .iter()
+      .map(|folder| {
+        let mut order = folder.order.as_ref().clone();
+        order.sort_by(|&a, &b| furet_core::compare(&folder.entries[a as usize], &folder.entries[b as usize], sort));
+        Folder {
+          order: Arc::new(order),
+          ..folder.clone()
+        }
+      })
+      .collect();
+    Arc::new(Self::new(self.dir.clone(), self.options, folders))
+  }
+
+  /// Shows the content of the folders at `paths` under their rows, sorted by `key`; a
+  /// `recursive` expansion also expands every folder inside, up to `EXPANSION_LIMIT` new rows.
+  /// Paths that are not shown folders are ignored; a folder that can't be read shows empty.
+  pub fn expanded(&self, paths: Vec<String>, recursive: bool, key: SortKey, ascending: bool) -> Arc<Listing> {
+    let sort = core_sort(key, ascending);
+    let mut folders = self.folders.clone();
+    let mut known: HashMap<PathBuf, usize> = folders.iter().enumerate().map(|(i, f)| (f.path.clone(), i)).collect();
+    let mut queue: VecDeque<(PathBuf, bool)> = {
+      let mut paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+      // Parents before their children, so a reload can expand nested folders again.
+      paths.sort_by_key(|path| path.components().count());
+      paths.into_iter().map(|path| (path, false)).collect()
+    };
+    let mut budget = EXPANSION_LIMIT;
+    while let Some((path, known_folder)) = queue.pop_front() {
+      let index = match known.get(&path) {
+        Some(&index) => index,
+        None => {
+          if !known_folder && !Self::shows_folder(&folders, &known, &path) {
+            continue;
+          }
+          let entries = furet_core::read_dir(&path, self.options).unwrap_or_default();
+          if recursive && entries.len() > budget {
+            break;
+          }
+          budget = budget.saturating_sub(entries.len());
+          folders.push(Folder::sorted(path.clone(), entries, sort));
+          known.insert(path, folders.len() - 1);
+          folders.len() - 1
+        }
+      };
+      if recursive {
+        let children = folders[index]
+          .entries
+          .iter()
+          .filter(|e| e.kind == EntryKind::Dir && !search::is_package(&e.name))
+          .map(|e| (e.path.clone(), true));
+        queue.extend(children);
+      }
+    }
+    Arc::new(Self::new(self.dir.clone(), self.options, folders))
+  }
+
+  /// Hides the content of the folders at `paths`, and of every folder expanded in them.
+  pub fn collapsed(&self, paths: Vec<String>) -> Arc<Listing> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let folders = self
+      .folders
+      .iter()
+      .enumerate()
+      .filter(|(i, folder)| *i == 0 || !paths.iter().any(|path| folder.path.starts_with(path)))
+      .map(|(_, folder)| folder.clone())
+      .collect();
+    Arc::new(Self::new(self.dir.clone(), self.options, folders))
+  }
+
+  /// The folders expanded, to expand again after a reload.
+  pub fn expanded_paths(&self) -> Vec<String> {
+    self.folders[1..].iter().map(|folder| string(&folder.path)).collect()
   }
 
   pub fn dir(&self) -> String {
-    self.dir.to_string_lossy().into_owned()
+    string(&self.dir)
   }
 
+  /// Rows shown, expanded folders' content included.
   pub fn len(&self) -> u64 {
-    self.order.len() as u64
+    self.rows.len() as u64
   }
 
   pub fn is_empty(&self) -> bool {
-    self.order.is_empty()
+    self.rows.is_empty()
+  }
+
+  /// Items in the listed folder itself.
+  pub fn root_len(&self) -> u64 {
+    self.folders[0].entries.len() as u64
   }
 
   pub fn row(&self, index: u64) -> Option<Row> {
-    self.entry(index as usize).map(row)
+    let item = *self.rows.get(index as usize)?;
+    Some(row(self.entry(item), item.depth, item.expanded))
   }
 
   pub fn paths(&self, indices: Vec<u64>) -> Vec<String> {
     indices
       .into_iter()
-      .filter_map(|i| self.entry(i as usize))
-      .map(|e| e.path.to_string_lossy().into_owned())
+      .filter_map(|i| self.rows.get(i as usize))
+      .map(|&item| string(&self.entry(item).path))
       .collect()
   }
 
@@ -125,30 +222,87 @@ impl Listing {
   }
 }
 
+impl Folder {
+  fn sorted(path: PathBuf, entries: Vec<Entry>, sort: Sort) -> Self {
+    let mut order: Vec<u32> = (0..entries.len() as u32).collect();
+    order.sort_by(|&a, &b| furet_core::compare(&entries[a as usize], &entries[b as usize], sort));
+    Self {
+      path,
+      entries: Arc::new(entries),
+      order: Arc::new(order),
+    }
+  }
+}
+
 impl Listing {
-  /// Entries in the order given: search results, best first.
-  fn ranked(dir: PathBuf, entries: Vec<Entry>) -> Self {
-    let order = (0..entries.len() as u32).collect();
+  fn new(dir: PathBuf, options: ListOptions, folders: Vec<Folder>) -> Self {
+    let index: HashMap<&Path, usize> = folders.iter().enumerate().map(|(i, f)| (f.path.as_path(), i)).collect();
+    let mut rows = Vec::with_capacity(folders.iter().map(|f| f.entries.len()).sum());
+    if index.len() > 1 {
+      Self::flatten(&folders, &index, 0, 0, &mut rows);
+    } else {
+      // The usual case, kept as cheap as before expansion existed: no lookup per row.
+      rows.extend(folders[0].order.iter().map(|&entry| Item {
+        folder: 0,
+        entry,
+        depth: 0,
+        expanded: false,
+      }));
+    }
     Self {
       dir,
-      entries: Arc::new(entries),
-      order,
+      options,
+      folders,
+      rows,
     }
   }
 
-  /// Sorting from the previous order is stable, like Finder: ties keep their place.
-  fn with_order(dir: PathBuf, entries: Arc<Vec<Entry>>, mut order: Vec<u32>, key: SortKey, ascending: bool) -> Self {
-    let sort = core_sort(key, ascending);
-    order.sort_by(|&a, &b| furet_core::compare(&entries[a as usize], &entries[b as usize], sort));
-    Self { dir, entries, order }
+  fn flatten(folders: &[Folder], index: &HashMap<&Path, usize>, folder: usize, depth: u32, rows: &mut Vec<Item>) {
+    for &entry in folders[folder].order.iter() {
+      let e = &folders[folder].entries[entry as usize];
+      let child = (e.kind == EntryKind::Dir)
+        .then(|| index.get(e.path.as_path()))
+        .flatten();
+      rows.push(Item {
+        folder: folder as u32,
+        entry,
+        depth,
+        expanded: child.is_some(),
+      });
+      if let Some(&child) = child {
+        Self::flatten(folders, index, child, depth + 1, rows);
+      }
+    }
   }
 
-  fn entry(&self, index: usize) -> Option<&Entry> {
-    self.order.get(index).map(|&i| &self.entries[i as usize])
+  /// `path` is a folder in one of the folders shown.
+  fn shows_folder(folders: &[Folder], known: &HashMap<PathBuf, usize>, path: &Path) -> bool {
+    let Some(&parent) = path.parent().and_then(|parent| known.get(parent)) else {
+      return false;
+    };
+    folders[parent]
+      .entries
+      .iter()
+      .any(|e| e.path == path && e.kind == EntryKind::Dir)
+  }
+
+  /// Entries in the order given: search results, best first.
+  fn ranked(dir: PathBuf, entries: Vec<Entry>) -> Self {
+    let order = (0..entries.len() as u32).collect();
+    let root = Folder {
+      path: dir.clone(),
+      entries: Arc::new(entries),
+      order: Arc::new(order),
+    };
+    Self::new(dir, ListOptions::default(), vec![root])
+  }
+
+  fn entry(&self, item: Item) -> &Entry {
+    &self.folders[item.folder as usize].entries[item.entry as usize]
   }
 
   fn iter(&self) -> impl Iterator<Item = &Entry> {
-    self.order.iter().map(|&i| &self.entries[i as usize])
+    self.rows.iter().map(|&item| self.entry(item))
   }
 }
 
@@ -211,6 +365,54 @@ impl Search {
       listing: Arc::new(Listing::ranked(self.0.root().to_path_buf(), entries)),
       total: matches.total as u64,
     }
+  }
+}
+
+/// What a measured item holds so far.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct SizeProgress {
+  pub bytes: u64,
+  pub on_disk: u64,
+  /// Files and folders inside.
+  pub items: u64,
+  pub done: bool,
+}
+
+/// The size of an item and of everything inside, measured in the background from `start`
+/// until done, cancelled or released.
+#[derive(uniffi::Object)]
+pub struct Measure(Mutex<size::Measure>);
+
+#[uniffi::export]
+impl Measure {
+  #[uniffi::constructor]
+  pub fn start(path: String) -> Arc<Self> {
+    Arc::new(Self(Mutex::new(size::Measure::start(Path::new(&path)))))
+  }
+
+  pub fn progress(&self) -> SizeProgress {
+    let progress = self.lock().progress();
+    SizeProgress {
+      bytes: progress.bytes,
+      on_disk: progress.on_disk,
+      items: progress.items,
+      done: progress.done,
+    }
+  }
+
+  pub fn cancel(&self) {
+    self.lock().cancel();
+  }
+
+  /// Blocks until the measure is over: tests.
+  pub fn wait(&self) {
+    self.lock().wait();
+  }
+}
+
+impl Measure {
+  fn lock(&self) -> std::sync::MutexGuard<'_, size::Measure> {
+    self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 }
 
@@ -393,6 +595,12 @@ pub fn rename_item(path: String, new_name: String) -> Result<String, FuretError>
   Ok(string(&ops::rename(Path::new(&path), &new_name)?))
 }
 
+/// A free path for `name` in `dir`: "name 2", "name 3"... when it is taken.
+#[uniffi::export]
+pub fn available_path(dir: String, name: String) -> String {
+  string(&ops::available_path(Path::new(&dir), &name, false))
+}
+
 /// Creates "untitled folder" (numbered if taken) in `dir` and returns its path.
 #[uniffi::export]
 pub fn create_folder(dir: String) -> Result<String, FuretError> {
@@ -451,10 +659,12 @@ fn folder_sort(sort: Sort) -> FolderSort {
   }
 }
 
-fn row(e: &Entry) -> Row {
+fn row(e: &Entry, depth: u32, expanded: bool) -> Row {
   Row {
     name: e.name.clone(),
     path: e.path.to_string_lossy().into_owned(),
+    depth,
+    expanded,
     kind: match e.kind {
       EntryKind::Dir => Kind::Dir,
       EntryKind::File => Kind::File,
@@ -504,6 +714,86 @@ mod tests {
     assert_eq!(names(&sorted), ["zdir", "b.txt", "A9.md", "a10.md"]);
     assert_eq!(names(&listing), ["zdir", "A9.md", "a10.md", "b.txt"]);
     assert_eq!(sorted.indices_of(selected), [1, 2]);
+  }
+
+  fn tree(listing: &Listing) -> Vec<String> {
+    (0..listing.len())
+      .map(|i| {
+        let row = listing.row(i).unwrap();
+        format!(
+          "{}{}{}",
+          "  ".repeat(row.depth as usize),
+          row.name,
+          if row.expanded { "/" } else { "" }
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn expands_folders_inline_and_collapses_them() {
+    let (dir, listing) = listing();
+    let root = dir.path().to_string_lossy().into_owned();
+    fs::create_dir_all(dir.path().join("zdir/inner/deeper")).unwrap();
+    fs::write(dir.path().join("zdir/a.txt"), "").unwrap();
+    let zdir = format!("{root}/zdir");
+
+    let expanded = listing.expanded(
+      vec![zdir.clone(), format!("{root}/zdir/inner")],
+      false,
+      SortKey::Name,
+      true,
+    );
+    assert_eq!(
+      tree(&expanded),
+      ["zdir/", "  inner/", "    deeper", "  a.txt", "A9.md", "a10.md", "b.txt"]
+    );
+    assert_eq!(expanded.root_len(), 4);
+    assert_eq!(expanded.indices_of(vec![format!("{root}/zdir/a.txt")]), [3]);
+
+    let by_size = expanded.sorted(SortKey::Size, false);
+    assert_eq!(
+      tree(&by_size),
+      ["zdir/", "  inner/", "    deeper", "  a.txt", "b.txt", "A9.md", "a10.md"]
+    );
+
+    let collapsed = expanded.collapsed(vec![zdir.clone()]);
+    assert_eq!(tree(&collapsed), tree(&listing));
+    assert!(collapsed.expanded_paths().is_empty());
+
+    let ignored = listing.expanded(
+      vec![format!("{root}/b.txt"), format!("{root}/zdir/inner")],
+      false,
+      SortKey::Name,
+      true,
+    );
+    assert_eq!(tree(&ignored), tree(&listing));
+  }
+
+  #[test]
+  fn expands_recursively_and_again_after_a_reload() {
+    let (dir, listing) = listing();
+    let root = dir.path().to_string_lossy().into_owned();
+    fs::create_dir_all(dir.path().join("zdir/inner/deeper")).unwrap();
+    fs::create_dir_all(dir.path().join("zdir/Tool.app/Contents")).unwrap();
+
+    let all = listing.expanded(vec![format!("{root}/zdir")], true, SortKey::Name, true);
+    assert_eq!(
+      tree(&all),
+      [
+        "zdir/",
+        "  inner/",
+        "    deeper/",
+        "  Tool.app",
+        "A9.md",
+        "a10.md",
+        "b.txt"
+      ]
+    );
+
+    let reopened = Listing::open(root, SortKey::Name, true, false).unwrap();
+    let again = reopened.expanded(all.expanded_paths(), false, SortKey::Name, true);
+    assert_eq!(tree(&again), tree(&all));
   }
 
   #[test]

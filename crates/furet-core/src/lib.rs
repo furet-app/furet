@@ -1,10 +1,11 @@
-//! Furet's UI-free core: directory listing, sorting, file operations, fuzzy search, Go to Folder
-//! and what is remembered between launches. Shared by every platform's UI.
+//! Furet's UI-free core: directory listing, sorting, file operations, fuzzy search, Go to Folder,
+//! folder sizes and what is remembered between launches. Shared by every platform's UI.
 
 pub mod fuzzy;
 pub mod jump;
 pub mod ops;
 pub mod search;
+pub mod size;
 pub mod store;
 
 use std::cmp::Ordering;

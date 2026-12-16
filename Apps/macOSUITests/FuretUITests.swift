@@ -70,4 +70,29 @@ final class FuretUITests: XCTestCase {
     XCTAssertTrue(files.staticTexts["deeper"].waitForExistence(timeout: 5))
     XCTAssertFalse(files.staticTexts["notes.txt"].exists)
   }
+
+  @MainActor func testArrowsAndTheTriangleShowAFolderContentInline() {
+    files.staticTexts["inner"].click()
+    app.typeKey(.rightArrow, modifierFlags: [])
+    XCTAssertTrue(files.staticTexts["deeper"].waitForExistence(timeout: 5))
+
+    app.typeKey(.leftArrow, modifierFlags: [])
+    XCTAssertTrue(files.staticTexts["deeper"].waitForNonExistence(timeout: 5))
+
+    files.disclosureTriangles["Show Content"].firstMatch.click()
+    XCTAssertTrue(files.staticTexts["deeper"].waitForExistence(timeout: 5))
+    XCTAssertTrue(files.staticTexts["notes.txt"].exists)
+  }
+
+  @MainActor func testGetInfoMeasuresTheSelection() {
+    files.staticTexts["inner"].click()
+    app.typeKey("i", modifierFlags: .command)
+
+    let info = app.windows["inner Info"]
+    XCTAssertTrue(info.waitForExistence(timeout: 5))
+    let size = info.staticTexts["size"]
+    let measured = NSPredicate(format: "value ENDSWITH %@", "for 1 item")
+    expectation(for: measured, evaluatedWith: size)
+    waitForExpectations(timeout: 5)
+  }
 }

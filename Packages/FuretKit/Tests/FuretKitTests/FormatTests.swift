@@ -1,3 +1,4 @@
+import Foundation
 import FuretCore
 import Testing
 
@@ -17,10 +18,24 @@ struct FormatTests {
   }
 
   @Test func foldersOpenInFuretButPackagesDoNot() {
-    let folder = Row(name: "src", path: "/tmp/src", kind: .dir, size: 0, modified: nil)
-    let app = Row(name: "Calculator.app", path: "/Applications/Calculator.app", kind: .dir, size: 0, modified: nil)
+    let folder = Row(name: "src", path: "/tmp/src", kind: .dir, size: 0, modified: nil, depth: 0, expanded: false)
+    let app = Row(
+      name: "Calculator.app", path: "/Applications/Calculator.app", kind: .dir, size: 0, modified: nil, depth: 0,
+      expanded: false)
     #expect(Format.isFolder(folder))
     #expect(!Format.isFolder(app))
     #expect(Format.kind(app) != Format.kind(folder))
+  }
+
+  @Test func infoSizeReadsLikeFinder() {
+    let file = SizeProgress(bytes: 12, onDisk: 4096, items: 0, done: true)
+    #expect(InfoWindowController.sizeText(file, isFolder: false) == "12 bytes (4 KB on disk)")
+    let folder = SizeProgress(bytes: 12, onDisk: 4096, items: 1, done: true)
+    #expect(InfoWindowController.sizeText(folder, isFolder: true) == "12 bytes (4 KB on disk) for 1 item")
+  }
+
+  @Test func onlyRemovableOrExternalVolumesEject() {
+    #expect(!Volumes.isEjectable("/"))
+    #expect(!Volumes.isEjectable(NSHomeDirectory()))
   }
 }

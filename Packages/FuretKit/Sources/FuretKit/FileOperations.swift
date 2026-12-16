@@ -1,6 +1,11 @@
 import AppKit
 import FuretCore
 
+struct OperationError: LocalizedError {
+  let message: String
+  var errorDescription: String? { message }
+}
+
 /// One reversible file-system step. Applying a step yields the step that undoes it.
 enum FileStep: Equatable {
   case move(from: String, to: String)
@@ -116,6 +121,65 @@ final class FileOperations {
     }
     register(undo, action: String(localized: "Make Alias", bundle: .module))
     didChange(created)
+  }
+
+  /// Finder's Compress: "name.zip" for one item, "Archive.zip" for several, in their folder.
+  /// Undo trashes the archive.
+  @discardableResult
+  func compress(_ paths: [String]) async -> String? {
+    guard let first = paths.first else { return nil }
+    let dir = (first as NSString).deletingLastPathComponent
+    let name = paths.count == 1 ? (first as NSString).lastPathComponent + ".zip" : "Archive.zip"
+    let archive = availablePath(dir: dir, name: name)
+    let result = await Task.detached { Result { try Self.zip(paths, into: archive) } }.value
+    switch result {
+    case .success:
+      register([.trash(path: archive)], action: String(localized: "Compress", bundle: .module))
+      didChange([archive])
+      return archive
+    case .failure(let error):
+      try? FileManager.default.removeItem(atPath: archive)
+      didFail(Self.message(error))
+      return nil
+    }
+  }
+
+  /// ditto writes the zip Finder would, resource forks and extended attributes included. It takes
+  /// one source: several items are cloned into a folder first, which costs nothing on APFS.
+  nonisolated private static func zip(_ paths: [String], into archive: String) throws {
+    let manager = FileManager.default
+    var arguments = ["-c", "-k", "--sequesterRsrc"]
+    var staging: URL?
+    defer { if let staging { try? manager.removeItem(at: staging) } }
+    var isFolder: ObjCBool = false
+    if paths.count == 1 {
+      // --keepParent keeps a folder's name; on a file it would put the file in its own folder's.
+      manager.fileExists(atPath: paths[0], isDirectory: &isFolder)
+      arguments += (isFolder.boolValue ? ["--keepParent"] : []) + [paths[0]]
+    } else {
+      let folder = try manager.url(
+        for: .itemReplacementDirectory,
+        in: .userDomainMask,
+        appropriateFor: URL(fileURLWithPath: archive),
+        create: true
+      )
+      staging = folder
+      for path in paths {
+        try manager.copyItem(atPath: path, toPath: folder.appending(path: (path as NSString).lastPathComponent).path)
+      }
+      arguments.append(folder.path)
+    }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+    process.arguments = arguments + [archive]
+    let errors = Pipe()
+    process.standardError = errors
+    try process.run()
+    let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+      throw OperationError(message: message.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
   }
 
   // MARK: Undo

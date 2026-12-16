@@ -2,7 +2,7 @@
 
 ## Layout
 
-- `crates/furet-core`: the UI-free core (listing, sorting, file operations, search, Go to Folder, the SQLite store), shared by every platform's UI.
+- `crates/furet-core`: the UI-free core (listing with folders expanded inline, sorting, file operations, search, Go to Folder, folder sizes, the SQLite store), shared by every platform's UI.
 - `crates/furet-ffi`: its UniFFI surface for Swift. Listings stay in Rust and are immutable (a sort returns a new one sharing the entries), so the UI sorts off the main thread and pulls only the rows it shows.
 - `Packages/FuretKit`: local package with the AppKit UI (`FuretKit`), the generated bindings (`FuretCore`), the core as a binary target (`FuretFFI`) and the tests (`FuretKitTests`, Swift Testing, also run by the Furet scheme).
 - `Apps/macOS`: thin app target: creates the `AppController` and, in Release builds only, Sparkle's updater.
@@ -24,8 +24,9 @@
 Check every UI change in the running app, not only in unit tests:
 
 - `scripts/run.sh [--no-build] [FURET_VAR=value...]` builds the Debug app and opens it in the background (output in `build/run.log`); add `FURET_STATE=memory` to leave the dev state untouched.
-- `scripts/furet <command>` drives it through a socket (Debug builds only, `Control.swift`): `state` (windows, tabs, focus, Go to Folder, sheets as JSON), `rows`, `go`, `select`, `menu`, `key cmd+shift+g`, `type`, `wait`, `snapshot <png>`, `quit`. Add a command there when a check needs one.
-- `FuretUITests` (its own scheme) clicks and types in the app with XCTest: double-click, tabs, Go to Folder, search. It needs macOS Automation Mode and takes over the mouse while it runs.
+- `scripts/furet <command>` drives it through a socket (Debug builds only, `Control.swift`): `state` (windows, tabs, sidebar, focus, Go to Folder, sheets, other windows as JSON), `rows`, `go`, `select`, `menu`, `key cmd+shift+g`, `type`, `press <button>`, `wait`, `snapshot <png>`, `render <png> [title]`, `quit`. Add a command there when a check needs one.
+- With the screen locked or asleep the app never becomes active: menus and shortcuts still reach the front window through the socket, `snapshot` captures nothing and `render` draws the window from the app instead (without the sidebar's vibrancy).
+- `FuretUITests` (its own scheme) clicks and types in the app with XCTest: double-click, tabs, Go to Folder, search, folders shown inline, Get Info. It needs macOS Automation Mode, takes over the mouse while it runs, and works with the screen locked.
 
 ## Releases
 

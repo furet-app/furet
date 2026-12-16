@@ -400,7 +400,8 @@ fn list(job: &Job, shared: &Shared) -> (Vec<Candidate>, Vec<Job>) {
   (candidates, jobs)
 }
 
-pub(crate) fn is_package(name: &str) -> bool {
+/// A folder that opens like a file (.app, .bundle...), told by its name alone.
+pub fn is_package(name: &str) -> bool {
   match name.rsplit_once('.') {
     Some((stem, ext)) if !stem.is_empty() => PACKAGES.iter().any(|p| p.eq_ignore_ascii_case(ext)),
     _ => false,

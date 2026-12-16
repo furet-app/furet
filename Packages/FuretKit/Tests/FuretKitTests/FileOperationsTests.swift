@@ -36,6 +36,34 @@ struct FileOperationsTests {
     try FileManager.default.contentsOfDirectory(atPath: folder.path + "/trash").count
   }
 
+  /// The archive's entries, without the resource forks ditto keeps aside.
+  private func zipped(_ archive: String) throws -> [String] {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo")
+    process.arguments = ["-1", archive]
+    let output = Pipe()
+    process.standardOutput = output
+    try process.run()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    return text.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("__MACOSX") }.sorted()
+  }
+
+  @Test func compressZipsNextToTheItemsAndUndoTrashesTheArchive() async throws {
+    let one = try #require(await operations.compress([folder.path + "/a.txt"]))
+    #expect(one == folder.path + "/a.txt.zip")
+    #expect(try zipped(one) == ["a.txt"])
+
+    let both = try #require(await operations.compress([folder.path + "/a.txt", folder.path + "/b.txt"]))
+    #expect(both == folder.path + "/Archive.zip")
+    #expect(try zipped(both) == ["a.txt", "b.txt"])
+    #expect(changes.selected.last == [both])
+    #expect(undo.undoActionName == "Compress")
+
+    undo.undo()
+    #expect(!exists("Archive.zip") && exists("a.txt.zip"))
+  }
+
   @Test func copyUndoesToTheTrashAndRedoes() async throws {
     await operations.copy([folder.path + "/a.txt"], into: folder.path + "/dest")
     #expect(exists("dest/a.txt") && exists("a.txt"))

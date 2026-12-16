@@ -71,15 +71,21 @@
   extension AppController {
     static let controlHelp = """
       state                  windows, tabs, Go to Folder and sheets, as JSON
-      rows [count]           names in the current tab (default 50), "*" before selected ones
+      rows [count]           names in the current tab (default 50), "*" before selected ones,
+                             indented in expanded folders, which end with "/"
       go <path>              opens a folder in the current tab
       select [name]          selects a row by name, or nothing
       menu <title|action>    runs a menu item, by its title or its action ("newWindowForTab:")
+      press <name>           clicks the first button of the front window whose identifier, accessibility
+                             label or title is <name> ("Eject “Disk”"), like a click
       key <combo>            sends a key: cmd+t, cmd+shift+g, down, return, escape, tab, space, delete
       type <text>            types text where the focus is
       wait [seconds]         until reloads and searches settle (default 5)
       region                 where the current window and its panels are on screen: x,y,width,height
       snapshot <png>         (scripts/furet) captures that region
+      render <png> [title]   draws the frontmost window, or the one whose title contains [title] (Get Info...),
+                             into a PNG from the app: works with the screen
+                             locked or asleep, but blurs and vibrancy may draw plainer than on screen
       quit
       """
 
@@ -115,7 +121,10 @@
         let count = min(Int(argument) ?? 50, browser.table.numberOfRows)
         let selected = browser.table.selectedRowIndexes
         return (0..<count).compactMap { index in
-          browser.row(index).map { (selected.contains(index) ? "* " : "  ") + $0.name }
+          browser.row(index).map { row in
+            let indent = String(repeating: "  ", count: Int(row.depth))
+            return (selected.contains(index) ? "* " : "  ") + indent + row.name + (row.expanded ? "/" : "")
+          }
         }.joined(separator: "\n")
       case "go":
         let browser = try currentTab().browser
@@ -135,6 +144,8 @@
         return "ok"
       case "menu":
         return try performMenuItem(argument)
+      case "press":
+        return try press(argument)
       case "key":
         try sendKey(argument)
         return "ok"
@@ -146,6 +157,10 @@
         return "ok"
       case "region":
         return try region()
+      case "render":
+        let parts = argument.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let path = parts.first else { throw ControlError(description: "render needs a png path") }
+        return try render(to: (path as NSString).expandingTildeInPath, title: parts.count > 1 ? parts[1] : nil)
       case "quit":
         Task {
           try? await Task.sleep(for: .milliseconds(100))
@@ -165,12 +180,30 @@
       return tab
     }
 
+    /// The frontmost window's frame view, toolbar and tab bar included, drawn off screen.
+    private func render(to path: String, title: String?) throws -> String {
+      let window = NSApp.orderedWindows.first { $0.isVisible && (title.map($0.title.contains) ?? true) }
+      guard let window, let view = window.contentView?.superview ?? window.contentView,
+        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+      else { throw ControlError(description: "no window to render") }
+      // With the screen asleep the window is never displayed, and tables only add rows when it is.
+      window.displayIfNeeded()
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      guard let png = bitmap.representation(using: .png, properties: [:]) else {
+        throw ControlError(description: "cannot encode the png")
+      }
+      try png.write(to: URL(fileURLWithPath: path))
+      return path
+    }
+
     // MARK: State
 
     private struct State: Encodable {
       var active: Bool
       /// The key window's class and its first responder's.
       var focus: String
+      /// Titles of the other visible windows, front to back: Get Info...
+      var others: [String]
       var windows: [Window]
     }
 
@@ -184,7 +217,12 @@
 
     private struct Tab: Encodable {
       var folder: String
+      /// The sidebar's places and volumes, "⏏" after the ones it can eject.
+      var sidebar: [String]
       var rows: Int
+      /// Rows the table holds a view for, and the visible ones: a row shown without a view is blank.
+      var rowViews: [Int]
+      var visibleRows: String
       var selected: [String]
       var sort: String
       var canGoBack: Bool
@@ -207,6 +245,8 @@
         focus: NSApp.keyWindow.map {
           "\(type(of: $0)): \($0.firstResponder.map { String(describing: type(of: $0)) } ?? "none")"
         } ?? "no key window",
+        others: NSApp.orderedWindows.filter { $0.isVisible && controller(for: $0) == nil && $0.parent == nil }.map(
+          \.title),
         windows: tabGroups().map { group in
           let first = group[0].window
           let selected = first?.tabGroup?.selectedWindow ?? first
@@ -239,7 +279,10 @@
       let panel = browser.goToFolderPanel
       return Tab(
         folder: tab.directory,
+        sidebar: tab.sidebar.sections.flatMap(\.children).map { $0.title + ($0.ejectable ? " ⏏" : "") },
         rows: browser.table.numberOfRows,
+        rowViews: rowViews(browser.table),
+        visibleRows: NSStringFromRange(browser.table.rows(in: browser.table.visibleRect)),
         selected: browser.selectedPaths,
         sort: "\(browser.sortKey) \(browser.ascending ? "ascending" : "descending")",
         canGoBack: browser.history.canGoBack,
@@ -253,6 +296,12 @@
       )
     }
 
+    private func rowViews(_ table: NSTableView) -> [Int] {
+      var indices: [Int] = []
+      table.enumerateAvailableRowViews { _, index in indices.append(index) }
+      return indices.sorted()
+    }
+
     private static func texts(in view: NSView?) -> [String] {
       guard let view else { return [] }
       let own = (view as? NSTextField).map { [$0.stringValue] } ?? []
@@ -260,6 +309,23 @@
     }
 
     // MARK: Menus and keys
+
+    private func press(_ name: String) throws -> String {
+      func find(in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, !button.isHidden,
+          [button.identifier?.rawValue, button.accessibilityLabel(), button.title].contains(name)
+        {
+          return button
+        }
+        return view.subviews.lazy.compactMap(find(in:)).first
+      }
+      let window = try NSApp.orderedWindows.first(where: \.isVisible) ?? currentTab().window
+      guard let root = window?.contentView, let button = find(in: root) else {
+        throw ControlError(description: "no button \(name) in the front window")
+      }
+      button.performClick(nil)
+      return "ok"
+    }
 
     private func performMenuItem(_ name: String) throws -> String {
       guard let menu = NSApp.mainMenu else { throw ControlError(description: "no menu") }
@@ -272,9 +338,55 @@
         return nil
       }
       guard let (owner, index) = find(in: menu) else { throw ControlError(description: "no menu item \(name)") }
-      guard owner.items[index].isEnabled else { throw ControlError(description: "\(name) is disabled") }
-      owner.performActionForItem(at: index)
+      try perform(owner.items[index], named: name)
       return "ok"
+    }
+
+    /// With the app active, the menu acts as clicked. Without (the screen locked, another app in
+    /// front), no window is key and the menu would reach nothing: its action goes to the current
+    /// window's responder chain instead.
+    private func perform(_ item: NSMenuItem, named name: String) throws {
+      guard NSApp.keyWindow == nil, let action = item.action else {
+        guard item.isEnabled else { throw ControlError(description: "\(name) is disabled") }
+        item.menu.map { $0.performActionForItem(at: $0.index(of: item)) }
+        return
+      }
+      guard let target = try item.target ?? responder(for: action) else {
+        throw ControlError(description: "nothing handles \(name) in the current window")
+      }
+      let enabled =
+        (target as? NSMenuItemValidation)?.validateMenuItem(item)
+        ?? (target as? NSUserInterfaceValidations)?.validateUserInterfaceItem(item) ?? true
+      guard enabled else { throw ControlError(description: "\(name) is disabled") }
+      NSApp.sendAction(action, to: target, from: item)
+    }
+
+    /// The first responder of the current window that handles `action`, up to the app delegate.
+    private func responder(for action: Selector) throws -> AnyObject? {
+      guard let window = try NSApp.orderedWindows.first(where: \.isVisible) ?? currentTab().window else { return nil }
+      var next: NSResponder? = window.firstResponder
+      while let responder = next {
+        if responder.responds(to: action) { return responder }
+        next = responder.nextResponder
+      }
+      let others: [AnyObject?] = [window.delegate, window.windowController, NSApp, NSApp.delegate]
+      return others.compactMap { $0 }.first { $0.responds(to: action) }
+    }
+
+    /// The menu item a shortcut runs.
+    private func menuItem(key: String, modifiers: NSEvent.ModifierFlags) -> NSMenuItem? {
+      func find(in menu: NSMenu) -> NSMenuItem? {
+        for item in menu.items {
+          if !item.keyEquivalent.isEmpty, item.keyEquivalent == key,
+            item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers
+          {
+            return item
+          }
+          if let submenu = item.submenu, let found = find(in: submenu) { return found }
+        }
+        return nil
+      }
+      return NSApp.mainMenu.flatMap(find(in:))
     }
 
     private static let keyCodes: [Character: UInt16] = [
@@ -321,6 +433,12 @@
         if character.isUppercase { modifiers.insert(.shift) }
       } else {
         throw ControlError(description: "unknown key \(key)")
+      }
+      if NSApp.keyWindow == nil, !modifiers.isDisjoint(with: [.command, .control]),
+        let item = menuItem(key: characters, modifiers: modifiers)
+      {
+        try perform(item, named: item.title)
+        return
       }
       guard let window = try NSApp.keyWindow ?? currentTab().window else {
         throw ControlError(description: "no window")

@@ -11,12 +11,15 @@ extension BrowserController: NSTableViewDataSource, NSTableViewDelegate {
     else { return nil }
     let cell =
       tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? NSTableCellView
-      ?? FileCell(
-        identifier: tableColumn.identifier,
-        withIcon: column == .name,
-        alignment: column == .size ? .right : .left
-      )
+      ?? makeCell(tableColumn.identifier, column)
     fill(cell, column, entry)
+    return cell
+  }
+
+  private func makeCell(_ identifier: NSUserInterfaceItemIdentifier, _ column: Column) -> FileCell {
+    let cell = FileCell(identifier: identifier, withIcon: column == .name, alignment: column == .size ? .right : .left)
+    cell.disclosure?.target = self
+    cell.disclosure?.action = #selector(disclosureClicked(_:))
     return cell
   }
 

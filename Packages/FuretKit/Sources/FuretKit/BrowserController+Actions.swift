@@ -131,6 +131,47 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     NSWorkspace.shared.activateFileViewerSelecting(targets(sender).map { URL(fileURLWithPath: $0) })
   }
 
+  /// With nothing selected, the folder shown, like Finder.
+  @objc func getInfo(_ sender: Any?) {
+    let paths = targets(sender)
+    InfoWindowController.show(paths.isEmpty ? [dir].compactMap { $0 } : paths, cascadingFrom: view.window)
+  }
+
+  @objc func compress(_ sender: Any?) {
+    let paths = targets(sender)
+    Task { await operations.compress(paths) }
+  }
+
+  /// The archive goes next to the items, so they must share a folder.
+  private func canCompress(_ paths: [String]) -> Bool {
+    Set(paths.map { ($0 as NSString).deletingLastPathComponent }).count == 1
+  }
+
+  /// The share picker, under the first item's name.
+  @objc func share(_ sender: Any?) {
+    let paths = targets(sender)
+    guard !paths.isEmpty else { return }
+    let picker = NSSharingServicePicker(items: paths.map { URL(fileURLWithPath: $0) })
+    let index = listing?.indicesOf(paths: paths).first.map { Int($0) }
+    let rect = index.map { table.frameOfCell(atColumn: 0, row: $0) } ?? table.visibleRect
+    picker.show(relativeTo: rect, of: table, preferredEdge: .maxY)
+  }
+
+  @objc func eject(_ sender: Any?) {
+    for volume in targets(sender) where Volumes.isEjectable(volume) {
+      Task {
+        do {
+          try await Volumes.eject(volume)
+        } catch {
+          showError(
+            String(localized: "Couldn't eject “\(FileManager.default.displayName(atPath: volume))”", bundle: .module),
+            detail: error.localizedDescription
+          )
+        }
+      }
+    }
+  }
+
   // MARK: Edit menu
 
   @objc func undo(_ sender: Any?) { undoManager?.undo() }
@@ -240,6 +281,15 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       return count > 0
     case #selector(renameSelection(_:)):
       return count == 1
+    case #selector(getInfo(_:)):
+      return listing != nil
+    case #selector(share(_:)):
+      return count > 0
+    case #selector(compress(_:)):
+      return count > 0 && canCompress(targets(menuItem))
+    case #selector(eject(_:)):
+      let paths = targets(menuItem)
+      return !paths.isEmpty && paths.allSatisfy(Volumes.isEjectable)
     case #selector(openSelectionInNewTab(_:)):
       let paths = (menuItem?.representedObject as? [String]) ?? selectedPaths
       return openInNewTab != nil && !paths.isEmpty && folders(paths).count == paths.count
@@ -308,16 +358,20 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       item.submenu = openWith
     }
     menu.addItem(.separator())
+    add(String(localized: "Get Info", bundle: .module), #selector(getInfo(_:)))
     add(String(localized: "Quick Look", bundle: .module), #selector(quickLook(_:)))
     if paths.count == 1 { add(String(localized: "Rename", bundle: .module), #selector(renameSelection(_:))) }
+    if canCompress(paths) { add(String(localized: "Compress", bundle: .module), #selector(compress(_:))) }
     add(String(localized: "Duplicate", bundle: .module), #selector(duplicateSelection(_:)))
     add(String(localized: "Make Alias", bundle: .module), #selector(makeAlias(_:)))
     menu.addItem(.separator())
     add(String(localized: "Copy", bundle: .module), #selector(copy(_:)))
     add(String(localized: "Copy Path", bundle: .module), #selector(copyPath(_:)))
+    menu.addItem(NSSharingServicePicker(items: paths.map { URL(fileURLWithPath: $0) }).standardShareMenuItem)
     add(String(localized: "Reveal in Finder", bundle: .module), #selector(revealInFinder(_:)))
     menu.addItem(.separator())
     add(String(localized: "Move to Trash", bundle: .module), #selector(moveToTrash(_:)))
+    if paths.allSatisfy(Volumes.isEjectable) { add(String(localized: "Eject", bundle: .module), #selector(eject(_:))) }
   }
 
   /// Apps that open the first item, its default app first.

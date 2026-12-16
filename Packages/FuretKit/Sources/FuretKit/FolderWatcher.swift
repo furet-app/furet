@@ -2,7 +2,8 @@ import CoreServices
 import Foundation
 
 /// Calls back when the content of one folder changes on disk, or when the folder itself
-/// is moved or deleted. Changes deeper down are ignored. FSEvents coalesces bursts.
+/// is moved or deleted. Changes deeper down are ignored, except in the folders `inside`.
+/// FSEvents coalesces bursts.
 final class FolderWatcher {
   enum Change {
     case content
@@ -11,6 +12,8 @@ final class FolderWatcher {
   }
 
   let path: String
+  /// Folders under `path` whose content matters too: the ones expanded in the list.
+  var inside: Set<String> = []
   private let handler: (Change) -> Void
   // Only touched in init and deinit, both on the main thread.
   nonisolated(unsafe) private var stream: FSEventStreamRef?
@@ -62,7 +65,8 @@ final class FolderWatcher {
         change = .folder
         break
       }
-      if (path as NSString).standardizingPath == self.path { change = .content }
+      let changed = (path as NSString).standardizingPath
+      if changed == self.path || inside.contains(changed) { change = .content }
     }
     if let change { handler(change) }
   }
