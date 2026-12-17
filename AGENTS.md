@@ -8,7 +8,7 @@
 - `Apps/macOS`: thin app target: creates the `AppController` and, in Release builds only, Sparkle's updater.
 - State lives in `~/Library/Application Support/<bundle id>/state.sqlite`.
 - `brand`: the logo and the app icon (`Apps/macOS/Furet.icon`), all drawn by `brand/make.py`; usage in `brand/README.md`.
-- `website`: furet.app, Astro and Tailwind, its own pnpm project. The home page's demo searches a made-up folder (`demo-tree.ts`) with a port of the app's ranking (`fuzzy.ts`): keep it in step with `fuzzy.rs` and `search.rs`. The download link and the changelog come from GitHub's releases at build time, so redeploy the site after each release. Deployed by `.github/workflows/website-deploy.yml` (Docker image, Dokploy).
+- `website`: furet.app, Astro and Tailwind, its own pnpm project. The home page's demo searches a made-up folder (`demo-tree.ts`) with a port of the app's ranking (`fuzzy.ts`): keep it in step with `fuzzy.rs` and `search.rs`. The download link and the changelog come from GitHub's releases at build time, so redeploy the site after each release. Dev server: `portcall up website` (:5195). Deployed by `.github/workflows/website-deploy.yml` (Docker image, Dokploy).
 
 ## Rules
 
@@ -29,6 +29,15 @@ Check every UI change in the running app, not only in unit tests:
 - `scripts/furet <command>` drives it through a socket (Debug builds only, `Control.swift`): `state` (windows, tabs, sidebar, focus, Go to Folder, sheets, other windows as JSON), `rows`, `go`, `select`, `menu`, `key cmd+shift+g`, `type`, `press <button>`, `pick <item>`, `wait`, `size <width> <height>`, `snapshot <png>`, `render <png> [title]`, `quit`. Add a command there when a check needs one.
 - With the screen locked or asleep the app never becomes active: menus and shortcuts still reach the front window through the socket, `snapshot` captures nothing and `render` draws the window from the app instead (without the sidebar's vibrancy).
 - `FuretUITests` (its own scheme) clicks and types in the app with XCTest: double-click, tabs, Go to Folder, search, folders shown inline, Get Info. It needs macOS Automation Mode, takes over the mouse while it runs, and works with the screen locked.
+
+## Dev servers
+
+The website's dev server runs under portcall (`portcall.json`). Never start it yourself (no `pnpm dev`).
+
+- `portcall status`: what runs, on which port. Check it before assuming a server is down.
+- `portcall up website`: start it if it isn't running; it waits for the port and prints the log tail if the server crashes.
+- `portcall restart website`: after changing config or dependencies.
+- `portcall logs website --errors`, `--since 2m`, `-n 200`: its output.
 
 ## Releases
 

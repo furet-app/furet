@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/portcall/schema.json",
+  "name": "furet",
+  "services": {
+    "website": {
+      "command": "pnpm dev",
+      "cwd": "website",
+      "port": 5195
+    }
+  }
+}
