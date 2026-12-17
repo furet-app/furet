@@ -1,17 +1,48 @@
 @import 'tailwindcss';
 
+/* The logo's palette, brand/README.md, following the system's appearance. Cinnamon marks what was found, and nothing else. */
+:root {
+  color-scheme: light dark;
+  --page: white;
+  --ink: #2a2421;
+  --ink-strong: black;
+  --muted: #6b615a;
+  --paper: #f5f2ee;
+  --stone: #dbd4cc;
+  --cinnamon: #d9642b;
+  /* Cinnamon dark enough for white text on it. */
+  --cinnamon-deep: #b54e1c;
+  --shadow: 42 36 33;
+  --ring: rgb(42 36 33 / 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #181513;
+    --ink: #f1ece7;
+    --ink-strong: white;
+    --muted: #a49a92;
+    --paper: #221e1b;
+    --stone: #3d3632;
+    --cinnamon: #f07a3c;
+    --shadow: 0 0 0;
+    --ring: rgb(255 255 255 / 0.12);
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-paper: var(--paper);
+  --color-stone: var(--stone);
+  --color-cinnamon: var(--cinnamon);
+  --color-cinnamon-deep: var(--cinnamon-deep);
+}
+
 @theme {
   --font-sans: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mac: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', sans-serif;
-
-  /* The logo's palette, brand/README.md. Cinnamon marks what was found, and nothing else. */
-  --color-ink: #2a2421;
-  --color-muted: #6b615a;
-  --color-paper: #f6f1e9;
-  --color-stone: #d8d0c3;
-  --color-cinnamon: #d9642b;
-  /* Cinnamon dark enough for white text on it. */
-  --color-cinnamon-deep: #b54e1c;
 
   /* A classical scale, 14 to 72. */
   --text-sm: 0.875rem;
@@ -33,7 +64,7 @@
 @layer base {
   html {
     color: var(--color-ink);
-    background: white;
+    background: var(--color-page);
     font-family: var(--font-sans);
     font-size: 100%;
     -webkit-font-smoothing: antialiased;
@@ -45,7 +76,7 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--color-cinnamon) 25%, white);
+    background: color-mix(in srgb, var(--color-cinnamon) 30%, var(--color-page));
   }
 
   :focus-visible {
@@ -97,13 +128,13 @@
     padding: 0.8rem 1.3rem;
     border-radius: 999px;
     background: var(--color-ink);
-    color: white;
+    color: var(--color-page);
     font-weight: 600;
     transition: background-color 150ms;
   }
 
   .button:hover {
-    background: black;
+    background: var(--ink-strong);
   }
 
   .button-quiet {
@@ -149,10 +180,10 @@
   /* A screenshot of the app, framed like a window. */
   .shot {
     border-radius: 14px;
-    background: white;
+    background: var(--color-page);
     box-shadow:
-      0 0 0 1px rgb(42 36 33 / 0.14),
-      0 24px 60px -18px rgb(42 36 33 / 0.32),
-      0 6px 16px -6px rgb(42 36 33 / 0.12);
+      0 0 0 1px var(--ring),
+      0 24px 60px -18px rgb(var(--shadow) / 0.32),
+      0 6px 16px -6px rgb(var(--shadow) / 0.12);
   }
 }

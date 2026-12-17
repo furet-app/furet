@@ -83,6 +83,7 @@
       type <text>            types text where the focus is
       wait [seconds]         until reloads and searches settle (default 5)
       size <width> <height>  resizes the current window, its top left corner kept
+      appearance <mode>      light, dark or system: the app's appearance, whatever the Mac's
       region                 where the current window and its panels are on screen: x,y,width,height
       snapshot <png>         (scripts/furet) captures that region
       render <png> [title]   draws the frontmost window, or the one whose title contains [title] (Get Info...),
@@ -169,6 +170,13 @@
         frame.origin.y += frame.height - numbers[1]
         frame.size = NSSize(width: numbers[0], height: numbers[1])
         window.setFrame(frame, display: true)
+        return "ok"
+      case "appearance":
+        let names: [String: NSAppearance.Name?] = ["light": .aqua, "dark": .darkAqua, "system": nil]
+        guard let name = names[argument] else {
+          throw ControlError(description: "appearance is light, dark or system")
+        }
+        NSApp.appearance = name.flatMap(NSAppearance.init(named:))
         return "ok"
       case "region":
         return try region()

@@ -2,8 +2,10 @@
 import Demo from '../components/Demo.astro'
 import Footer from '../components/Footer.astro'
 import Header from '../components/Header.astro'
-import { Image } from 'astro:assets'
+import ThemeShot from '../components/ThemeShot.astro'
+import batchRenameDark from '../assets/screens/batch-rename-dark.png'
 import batchRename from '../assets/screens/batch-rename.png'
+import twoPanesDark from '../assets/screens/two-panes-dark.png'
 import twoPanes from '../assets/screens/two-panes.png'
 import Layout from '../layouts/Layout.astro'
 import { documents } from '../lib/demo-tree'
@@ -133,15 +135,17 @@ const questions = [
           </dl>
         </div>
         <div class="relative mt-20 pb-10 sm:pb-24">
-          <Image
-            src={twoPanes}
+          <ThemeShot
+            light={twoPanes}
+            dark={twoPanesDark}
             widths={[800, 1600, 2400]}
             sizes="(min-width: 72rem) 70rem, 100vw"
             alt="Furet with two panes: Downloads on the left, Documents on the right with Clients open in the list and the size of every folder."
             class="shot w-full"
           />
-          <Image
-            src={batchRename}
+          <ThemeShot
+            light={batchRename}
+            dark={batchRenameDark}
             widths={[560, 1120]}
             sizes="(min-width: 40rem) 30rem, 80vw"
             alt="Batch rename replacing IMG_ with acme-shoot- in eight photo names, each new name shown next to the old one."

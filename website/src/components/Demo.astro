@@ -222,21 +222,51 @@ const favorites = [
 </script>
 
 <style is:global>
+  /* The colours of a Furet window, light and dark like the Mac. */
   .demo .window {
     --row: 1.75rem;
+    --window: white;
+    --text: #262322;
+    --secondary: #4d4845;
+    --tertiary: #8c8681;
+    --placeholder: #9a948f;
     --zebra: #f4f4f3;
+    --sidebar: #f1efed;
+    --current: rgb(0 0 0 / 0.07);
+    --symbol: #3b82f6;
+    --line: #e8e5e2;
+    --control: #e1ddd9;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .demo .window {
+      --window: #1e1e1e;
+      --text: #e6e4e2;
+      --secondary: #b3afab;
+      --tertiary: #8a8682;
+      --placeholder: #7b7773;
+      --zebra: #262626;
+      --sidebar: #282726;
+      --current: rgb(255 255 255 / 0.1);
+      --symbol: #4a9cff;
+      --line: #353433;
+      --control: #3d3c3b;
+    }
+  }
+
+  .demo .window {
     display: grid;
     grid-template-columns: 13rem 1fr;
     overflow: hidden;
     border-radius: 18px;
-    background: white;
+    background: var(--window);
     box-shadow:
-      0 0 0 1px rgb(42 36 33 / 0.14),
-      0 24px 60px -18px rgb(42 36 33 / 0.32),
-      0 6px 16px -6px rgb(42 36 33 / 0.12);
+      0 0 0 1px var(--ring),
+      0 24px 60px -18px rgb(var(--shadow) / 0.32),
+      0 6px 16px -6px rgb(var(--shadow) / 0.12);
     font-family: var(--font-mac);
     font-size: 13px;
-    color: #262322;
+    color: var(--text);
     text-align: left;
     user-select: none;
     -webkit-user-select: none;
@@ -244,8 +274,8 @@ const favorites = [
 
   .demo .sidebar {
     padding: 1rem 0.75rem;
-    background: #f1efed;
-    border-right: 1px solid #e4e1de;
+    background: var(--sidebar);
+    border-right: 1px solid var(--line);
   }
 
   .demo .lights {
@@ -274,7 +304,7 @@ const favorites = [
     margin: 0.9rem 0 0.3rem 0.5rem;
     font-size: 11px;
     font-weight: 600;
-    color: #8c8681;
+    color: var(--tertiary);
   }
 
   .demo .sidebar li {
@@ -286,12 +316,12 @@ const favorites = [
   }
 
   .demo .sidebar li svg {
-    color: #3b82f6;
+    color: var(--symbol);
     flex: none;
   }
 
   .demo .sidebar li.current {
-    background: rgb(0 0 0 / 0.07);
+    background: var(--current);
   }
 
   .demo .pane {
@@ -312,14 +342,14 @@ const favorites = [
     gap: 0.9rem;
     padding: 0.35rem 0.75rem;
     border-radius: 999px;
-    box-shadow: 0 0 0 1px #e6e3e0;
+    box-shadow: 0 0 0 1px var(--control);
   }
 
   .demo .history svg {
     width: 10px;
     height: 16px;
     fill: none;
-    stroke: #8c8681;
+    stroke: var(--tertiary);
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -338,14 +368,14 @@ const favorites = [
     margin-left: auto;
     padding: 0.38rem 0.75rem;
     border-radius: 999px;
-    box-shadow: 0 0 0 1px #e1ddd9;
+    box-shadow: 0 0 0 1px var(--control);
     cursor: text;
     transition: box-shadow 150ms;
   }
 
   .demo .search:focus-within,
   .demo .search.typing {
-    box-shadow: 0 0 0 1px #e1ddd9, 0 0 0 3.5px color-mix(in srgb, var(--color-cinnamon) 45%, transparent);
+    box-shadow: 0 0 0 1px var(--control), 0 0 0 3.5px color-mix(in srgb, var(--color-cinnamon) 45%, transparent);
   }
 
   .demo .search svg {
@@ -353,7 +383,7 @@ const favorites = [
     height: 14px;
     flex: none;
     fill: none;
-    stroke: #8c8681;
+    stroke: var(--tertiary);
     stroke-width: 1.6;
     stroke-linecap: round;
   }
@@ -375,7 +405,7 @@ const favorites = [
   }
 
   .demo .search input::placeholder {
-    color: #9a948f;
+    color: var(--placeholder);
   }
 
   .demo .table {
@@ -407,10 +437,10 @@ const favorites = [
 
   .demo .head {
     height: 1.9rem;
-    border-bottom: 1px solid #e8e5e2;
+    border-bottom: 1px solid var(--line);
     font-size: 12px;
     font-weight: 600;
-    color: #4d4845;
+    color: var(--secondary);
   }
 
   .demo .head .cell {
@@ -456,7 +486,7 @@ const favorites = [
   .demo .row .date,
   .demo .row .kind,
   .demo .row .size {
-    color: #4d4845;
+    color: var(--secondary);
   }
 
   .demo .row.selected .cell {
@@ -490,7 +520,7 @@ const favorites = [
     padding: 0;
     border: 0;
     background: none;
-    color: #8c8681;
+    color: var(--tertiary);
     cursor: default;
   }
 
@@ -516,9 +546,9 @@ const favorites = [
     display: flex;
     gap: 1.25rem;
     padding: 0.5rem 1rem 0.65rem;
-    border-top: 1px solid #eeebe8;
+    border-top: 1px solid var(--line);
     font-size: 12px;
-    color: #6f6965;
+    color: var(--secondary);
   }
 
   .demo .path span {
