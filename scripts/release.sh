@@ -3,7 +3,8 @@
 # and staples the app and its DMG, then writes the Sparkle appcast. Everything lands in
 # build/release/<version>. With --publish, also creates the GitHub release v<version>.
 #
-# Needs the notarytool profile "furet-notary" and the Sparkle key "furet" in the keychain.
+# Needs the notarytool profile "furet-notary" and the Sparkle key "furet" in the keychain, and uv
+# for dmgbuild, which lays out the DMG window from scripts/dmg.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -69,10 +70,8 @@ notarize "$out/Furet.zip"
 xcrun stapler staple "$app"
 
 echo "==> DMG"
-mkdir "$out/dmg"
-ditto "$app" "$out/dmg/Furet.app"
-ln -s /Applications "$out/dmg/Applications"
-hdiutil create -quiet -volname Furet -srcfolder "$out/dmg" -fs HFS+ -format UDZO -ov "$dmg"
+# dmgbuild lays out the window (background, icon positions) without scripting the Finder.
+uvx --from dmgbuild==2.0.0 dmgbuild -s scripts/dmg/settings.py -D app="$app" Furet "$dmg"
 codesign --sign "Developer ID Application" --timestamp "$dmg"
 notarize "$dmg"
 xcrun stapler staple "$dmg"
