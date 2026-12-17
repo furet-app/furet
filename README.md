@@ -12,8 +12,7 @@
 <p align="center">
   <a href="https://furet.app">Website</a> ·
   <a href="https://github.com/furet-app/furet/releases/latest">Download</a> ·
-  <a href="https://furet.app/changelog">Changelog</a> ·
-  <a href="https://furet.app/#pro">Furet Pro</a>
+  <a href="https://furet.app/changelog">Changelog</a>
 </p>
 
 <p align="center">
@@ -42,7 +41,7 @@ Spotlight searches the whole Mac. Furet searches the folder in front of you and 
 - **Go to Folder learns where you go**: ⇧⌘G, type part of a name, the folders you open most come first.
 - **What you expect from your Mac**: tabs, Quick Look, Get Info, drag and drop, Compress, Share, Eject, and undo for file operations.
 
-[Furet Pro](https://furet.app/#pro) adds folder sizes in the list, two panes side by side, batch rename and search inside files.
+**Furet Pro** adds folder sizes in the list, two panes side by side, batch rename and search inside files.
 
 ## Download
 
