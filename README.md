@@ -1,21 +1,56 @@
-# Furet
+<p align="center">
+  <img src=".github/assets/icon.png" width="128" height="128" alt="Furet">
+</p>
 
-A fast file manager for macOS (Linux and Windows later): fuzzy search scoped to where you are, and one sort per folder that stays put whatever the view.
+<h1 align="center">Furet</h1>
 
-- **Search as you type** in the folder shown and everything under it: hundreds of thousands of items, results on each keystroke.
-- **One sort per folder**, remembered, with a default for the others.
-- **Folders open inline** in the list, Finder-style, and **Go to Folder** (⇧⌘G) ranks the folders you visit.
-- Tabs, Quick Look, Get Info, drag and drop, and undo for file operations.
+<p align="center">
+  A file manager for macOS that finds files as you type.<br>
+  Native AppKit app on a Rust core.
+</p>
 
-**Furet Pro** adds folder sizes in the list, two panes side by side, batch rename and search inside files.
+<p align="center">
+  <a href="https://furet.app">Website</a> ·
+  <a href="https://github.com/furet-app/furet/releases/latest">Download</a> ·
+  <a href="https://furet.app/changelog">Changelog</a> ·
+  <a href="https://furet.app/#pro">Furet Pro</a>
+</p>
 
-## Install
+<p align="center">
+  <a href="https://github.com/furet-app/furet/releases/latest"><img src="https://img.shields.io/github/v/release/furet-app/furet" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--MIT-blue" alt="License: FSL-1.1-MIT"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B-D9642B?logo=apple&logoColor=white" alt="macOS 15 or later">
+</p>
 
-Download the DMG of the [latest release](https://github.com/furet-app/furet/releases/latest). Furet needs macOS 15 or later and updates itself.
+---
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-hero-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/readme-hero-light.png">
+    <img alt="Furet searching a Documents folder for inv 26: a hundred invoices from every client folder, found as the query was typed" src=".github/assets/readme-hero-light.png" width="900">
+  </picture>
+</p>
+
+Spotlight searches the whole Mac. Furet searches the folder in front of you and every folder under it, on each keystroke, across hundreds of thousands of files. Words go in any order: `acme inv 26` finds the 2026 invoices in the Acme folder. And each folder keeps its own sort, in every window and tab.
+
+## What Furet does
+
+- **Search where you are**: names that match come before paths that do, and results update as you type.
+- **One sort per folder**: Downloads by date, projects by name, remembered for good, with a default for the folders you never sorted.
+- **Folders open in the list**: the arrow next to a folder shows what it holds without leaving the one you are in.
+- **Go to Folder learns where you go**: ⇧⌘G, type part of a name, the folders you open most come first.
+- **What you expect from your Mac**: tabs, Quick Look, Get Info, drag and drop, Compress, Share, Eject, and undo for file operations.
+
+[Furet Pro](https://furet.app/#pro) adds folder sizes in the list, two panes side by side, batch rename and search inside files.
+
+## Download
+
+Download the DMG from [furet.app](https://furet.app) or the [latest release](https://github.com/furet-app/furet/releases/latest). Furet needs macOS 15 or later and updates itself. Linux and Windows come later, on the same Rust core.
 
 ## Development
 
-A Rust core (`crates/furet-core`) under a native UI per platform: Swift/AppKit on macOS.
+A Rust core (`crates/furet-core`) under a native UI per platform: Swift and AppKit on macOS.
 
 Needs Xcode, Rust (`rustup target add x86_64-apple-darwin` for universal Release builds), [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [just](https://github.com/casey/just).
 
@@ -28,4 +63,4 @@ just                       # every recipe
 
 ## License
 
-[FSL-1.1-MIT](LICENSE): source available, converts to MIT two years after each release.
+Source-available under [FSL-1.1-MIT](LICENSE): each release becomes MIT two years after it ships.
