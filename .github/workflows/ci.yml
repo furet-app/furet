@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths-ignore: ['**.md', .gitignore, LICENSE]
+  # Every pull request runs the checks: the main ruleset requires them.
   pull_request:
-    paths-ignore: ['**.md', .gitignore, LICENSE]
 
 permissions:
   contents: read
