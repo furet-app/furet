@@ -51,12 +51,12 @@
         }
       }
     },
-    "%@, once. One year of updates, on every Mac you use.": {
+    "%@, once. One year of updates, on up to 3 Macs.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@, une seule fois. Un an de mises à jour, sur tous vos Mac."
+            "value": "%@, une seule fois. Un an de mises à jour, sur 3 Mac maximum."
           }
         }
       }

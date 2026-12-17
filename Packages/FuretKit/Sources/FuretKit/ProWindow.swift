@@ -90,7 +90,7 @@ final class ProWindowController: NSWindowController, NSWindowDelegate {
     title.font = .boldSystemFont(ofSize: 18)
     let price = NSTextField(
       labelWithString: String(
-        localized: "\(ProController.price), once. One year of updates, on every Mac you use.", bundle: .module)
+        localized: "\(ProController.price), once. One year of updates, on up to 3 Macs.", bundle: .module)
     )
     price.textColor = .secondaryLabelColor
     let titles = NSStackView(views: [title, price])
