@@ -2,24 +2,27 @@
 
 Run from the repo root: python3 brand/make.py
 Writes the SVG masters in brand/ and the Icon Composer layers in Apps/macOS/Furet.icon/Assets.
-Everything is built from rounded bars and circles on a 256 grid, so it stays exact at any size.
+The mark is built from rounded bars and circles on a 256 grid, so it stays exact at any size;
+the wordmark is Gabarito Bold, outlined once into brand/wordmark.path.
 """
 
 import json
-import math
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BRAND = ROOT / "brand"
 ICON = ROOT / "Apps/macOS/Furet.icon/Assets"
 
-PAPER = "#F6F1E9"
-STONE = "#D8D0C3"
 CINNAMON = "#D9642B"
+CINNAMON_LIGHT = "#EC7A3E"
+CINNAMON_DEEP = "#C9531C"
 INK = "#2A2421"
-NIGHT = "#1F1C1A"
-NIGHT_STONE = "#4A443E"
-NIGHT_CINNAMON = "#E8763C"
+NIGHT_LIGHT = "#2E2925"
+NIGHT = "#191614"
+NIGHT_CINNAMON = "#F07A3C"
+# The plain rows show the tile through them; the found row is solid.
+ROWS_ON_TILE = 0.55
 
 
 def bar(x, y, w, h):
@@ -60,95 +63,65 @@ def svg(view, body, title):
     )
 
 
-def symbol(rows_fill, found_fill, small=False):
+def symbol(rows_fill, found_fill, small=False, rows_opacity=1):
     rows, found, eyes = (SMALL_ROWS, SMALL_FOUND, SMALL_EYES) if small else (ROWS, FOUND, EYES)
+    opacity = f' fill-opacity="{rows_opacity:g}"' if rows_opacity < 1 else ""
     return (
-        f'<path fill="{rows_fill}" d="{rows_path(rows)}"/>'
+        f'<path fill="{rows_fill}"{opacity} d="{rows_path(rows)}"/>'
         f'<path fill="{found_fill}" fill-rule="evenodd" d="{found_path(found, eyes)}"/>'
     )
 
 
-def tile(fill, inner, scale=0.78):
+def tile(top, bottom, inner, scale=0.78):
     """The mark on a rounded square, as the app icon reads outside macOS (web, README)."""
     t = f"translate(128 128) scale({scale}) translate(-128 -128)"
-    return f'<rect x="8" y="8" width="240" height="240" rx="56" fill="{fill}"/><g transform="{t}">{inner}</g>'
-
-
-# Wordmark: lowercase monoline letters with round ends, as heavy as the rows, built from
-# segments and arcs so the master holds no text and no strokes.
-WEIGHT = 26
-H = WEIGHT / 2
-
-
-def seg(x1, y1, x2, y2):
-    dx, dy = x2 - x1, y2 - y1
-    n = math.hypot(dx, dy)
-    nx, ny = -dy / n * H, dx / n * H
-    return (
-        f"M{x1 + nx:.2f} {y1 + ny:.2f}L{x2 + nx:.2f} {y2 + ny:.2f}"
-        f"A{H} {H} 0 0 0 {x2 - nx:.2f} {y2 - ny:.2f}L{x1 - nx:.2f} {y1 - ny:.2f}"
-        f"A{H} {H} 0 0 0 {x1 + nx:.2f} {y1 + ny:.2f}Z"
+    gradient = (
+        f'<defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient></defs>'
     )
+    return f'{gradient}<rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/><g transform="{t}">{inner}</g>'
 
 
-def arc(cx, cy, r, a1, a2):
-    """A stroke along the circle from angle a1 to a2 (degrees, clockwise on screen), round ends."""
-    span = (a2 - a1) % 360
-    large = 1 if span > 180 else 0
-
-    def p(rad, a):
-        t = math.radians(a)
-        return cx + rad * math.cos(t), cy + rad * math.sin(t)
-
-    o1, o2 = p(r + H, a1), p(r + H, a2)
-    i1, i2 = p(r - H, a1), p(r - H, a2)
-    return (
-        f"M{o1[0]:.2f} {o1[1]:.2f}A{r + H} {r + H} 0 {large} 1 {o2[0]:.2f} {o2[1]:.2f}"
-        f"A{H} {H} 0 0 1 {i2[0]:.2f} {i2[1]:.2f}"
-        f"A{r - H} {r - H} 0 {large} 0 {i1[0]:.2f} {i1[1]:.2f}"
-        f"A{H} {H} 0 0 1 {o1[0]:.2f} {o1[1]:.2f}Z"
-    )
+def light_tile(inner, scale=0.78):
+    return tile(CINNAMON_LIGHT, CINNAMON_DEEP, inner, scale)
 
 
-BASE, XH, ASC = 200, 92, 44  # baseline, x-height and ascender lines
+def light_symbol(small=False):
+    return symbol("#FFFFFF", "#FFFFFF", small, ROWS_ON_TILE)
 
 
-def wordmark_paths():
-    parts = []
-    # f
-    x = 30
-    parts += [seg(x, BASE, x, 82), arc(x + 34, 82, 34, 180, 270), seg(x + 34, 48, x + 46, 48), seg(x - 16, XH + 10, x + 40, XH + 10)]
-    # u
-    x = 104
-    parts += [seg(x, XH, x, 150), arc(x + 42, 150, 42, 0, 180), seg(x + 84, XH, x + 84, BASE)]
-    # r
-    x = 224
-    parts += [seg(x, XH, x, BASE), arc(x + 50, XH + 50, 50, 180, 270), seg(x + 50, XH, x + 60, XH)]
-    # e
-    cx = 356
-    r = 54
-    cy = (XH + BASE) / 2
-    parts += [seg(cx - r, cy, cx + r, cy), arc(cx, cy, r, 45, 0)]
-    # t
-    x = 458
-    parts += [seg(x, 56, x, 166), arc(x + 34, 166, 34, 90, 180), seg(x + 34, BASE, x + 44, BASE), seg(x - 22, XH + 10, x + 40, XH + 10)]
-    return parts
+# Wordmark: "furet" in Gabarito Bold, outlined into brand/wordmark.path (font units, baseline 0).
+WORD = (BRAND / "wordmark.path").read_text().splitlines()[-1]
+WORD_LEFT, WORD_RIGHT, WORD_TOP, WORD_BOTTOM = 19.8, 2082.2, -695.1, 12.3
+WORD_XH = 489
 
 
-WORDMARK_WIDTH = 516
+def word(fill, scale, x, baseline):
+    """The wordmark scaled from font units, its left edge at x and its baseline at `baseline`."""
+    t = f"translate({x - WORD_LEFT * scale:.2f} {baseline:g}) scale({scale:g})"
+    return f'<path fill="{fill}" transform="{t}" d="{WORD}"/>'
+
+
+WORDMARK_SCALE = 0.2
+WORDMARK_PAD = 8
+WORDMARK_SIZE = (
+    (WORD_RIGHT - WORD_LEFT) * WORDMARK_SCALE + 2 * WORDMARK_PAD,
+    (WORD_BOTTOM - WORD_TOP) * WORDMARK_SCALE + 2 * WORDMARK_PAD,
+)
 
 
 def wordmark(fill):
-    return "".join(f'<path fill="{fill}" d="{p}"/>' for p in wordmark_paths())
+    return word(fill, WORDMARK_SCALE, WORDMARK_PAD, WORDMARK_PAD - WORD_TOP * WORDMARK_SCALE)
 
 
-LOCKUP_SCALE = 0.7
+# In the lockup, the x-height is 35% of the tile and centred on it.
+LOCKUP_SCALE = 84 / WORD_XH
+LOCKUP_X = 284
+LOCKUP_WIDTH = LOCKUP_X + (WORD_RIGHT - WORD_LEFT) * LOCKUP_SCALE + 8
 
 
-def lockup(rows_fill, found_fill, ink):
-    """Icon tile, then the wordmark on the same baseline height."""
-    t = f"translate(292 {128 - LOCKUP_SCALE * (XH + BASE) / 2:g}) scale({LOCKUP_SCALE})"
-    return tile(PAPER, symbol(rows_fill, found_fill)) + f'<g transform="{t}">{wordmark(ink)}</g>'
+def lockup(ink):
+    return light_tile(light_symbol()) + word(ink, LOCKUP_SCALE, LOCKUP_X, 128 + 42)
 
 
 def icon_layer(body):
@@ -158,31 +131,32 @@ def icon_layer(body):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><g transform="{t}">{body}</g></svg>\n'
 
 
-def srgb(hex_color):
+def srgb(hex_color, alpha=1):
     r, g, b = (int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    return f"srgb:{r:.5f},{g:.5f},{b:.5f},1.00000"
+    return f"srgb:{r:.5f},{g:.5f},{b:.5f},{alpha:.5f}"
 
 
 def fills(light, dark):
-    return [{"value": {"solid": srgb(light)}}, {"appearance": "dark", "value": {"solid": srgb(dark)}}]
+    return [{"value": {"solid": srgb(*light)}}, {"appearance": "dark", "value": {"solid": srgb(*dark)}}]
 
 
 def icon_json():
-    """Icon Composer's description: a paper tile, the rows behind, the found row in front."""
+    """Icon Composer's description: a cinnamon tile, translucent rows, the found row solid in front.
+    In dark mode the tile goes dark and the rows take the cinnamon."""
     down = {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}}
-    group = lambda name, light, dark, opacity: {
+    group = lambda name, light, dark, shadow: {
         "layers": [{"fill-specializations": fills(light, dark), "glass": True, "image-name": f"{name}.svg", "name": name}],
-        "shadow": {"kind": "neutral", "opacity": opacity},
+        "shadow": {"kind": "neutral", "opacity": shadow},
         "translucency": {"enabled": True, "value": 0.2},
     }
     return {
         "fill-specializations": [
-            {"value": {"linear-gradient": [srgb("#FAF6EF"), srgb("#EFE7DB")], "orientation": down}},
-            {"appearance": "dark", "value": {"linear-gradient": [srgb("#2A2623"), srgb("#171513")], "orientation": down}},
+            {"value": {"linear-gradient": [srgb(CINNAMON_LIGHT), srgb(CINNAMON_DEEP)], "orientation": down}},
+            {"appearance": "dark", "value": {"linear-gradient": [srgb(NIGHT_LIGHT), srgb(NIGHT)], "orientation": down}},
         ],
         "groups": [
-            group("found", CINNAMON, NIGHT_CINNAMON, 0.5),
-            group("rows", STONE, NIGHT_STONE, 0.25),
+            group("found", ("#FFFFFF",), (NIGHT_CINNAMON,), 0.5),
+            group("rows", ("#FFFFFF", ROWS_ON_TILE), (NIGHT_CINNAMON, 0.5), 0.25),
         ],
         "supported-platforms": {"squares": ["macOS"]},
     }
@@ -195,20 +169,31 @@ def write(path, text):
 
 
 def main():
-    write(BRAND / "furet-symbol.svg", svg((256, 256), symbol(STONE, CINNAMON), "Furet"))
+    write(BRAND / "furet-symbol.svg", svg((256, 256), symbol(CINNAMON, CINNAMON, rows_opacity=0.4), "Furet"))
     write(BRAND / "furet-symbol-black.svg", svg((256, 256), symbol("#000", "#000"), "Furet"))
     write(BRAND / "furet-symbol-white.svg", svg((256, 256), symbol("#fff", "#fff"), "Furet"))
-    write(BRAND / "furet-icon.svg", svg((256, 256), tile(PAPER, symbol(STONE, CINNAMON)), "Furet"))
-    write(BRAND / "furet-icon-dark.svg", svg((256, 256), tile(NIGHT, symbol(NIGHT_STONE, NIGHT_CINNAMON)), "Furet"))
-    write(BRAND / "furet-icon-small.svg", svg((256, 256), tile(PAPER, symbol(STONE, CINNAMON, small=True), 0.86), "Furet"))
-    write(BRAND / "furet-wordmark.svg", svg((WORDMARK_WIDTH, 256), wordmark(INK), "Furet"))
-    write(BRAND / "furet-wordmark-white.svg", svg((WORDMARK_WIDTH, 256), wordmark("#fff"), "Furet"))
-    write(BRAND / "furet-logo.svg", svg((292 + WORDMARK_WIDTH * LOCKUP_SCALE + 8, 256), lockup(STONE, CINNAMON, INK), "Furet"))
+    write(BRAND / "furet-icon.svg", svg((256, 256), light_tile(light_symbol()), "Furet"))
+    write(BRAND / "furet-icon-dark.svg", svg((256, 256), tile(NIGHT_LIGHT, NIGHT, symbol(NIGHT_CINNAMON, NIGHT_CINNAMON, rows_opacity=0.5)), "Furet"))
+    write(BRAND / "furet-icon-small.svg", svg((256, 256), light_tile(light_symbol(small=True), 0.86), "Furet"))
+    write(BRAND / "furet-wordmark.svg", svg(WORDMARK_SIZE, wordmark(INK), "Furet"))
+    write(BRAND / "furet-wordmark-white.svg", svg(WORDMARK_SIZE, wordmark("#fff"), "Furet"))
+    write(BRAND / "furet-logo.svg", svg((LOCKUP_WIDTH, 256), lockup(INK), "Furet"))
+    write(BRAND / "furet-logo-white.svg", svg((LOCKUP_WIDTH, 256), lockup("#fff"), "Furet"))
     rows = f'<path fill="#000" d="{rows_path(ROWS)}"/>'
     found = f'<path fill="#000" fill-rule="evenodd" d="{found_path(FOUND, EYES)}"/>'
     write(ICON / "rows.svg", icon_layer(rows))
     write(ICON / "found.svg", icon_layer(found))
     write(ICON.parent / "icon.json", json.dumps(icon_json(), indent=2) + "\n")
+    # The icon as macOS draws it, glass included, for the website and press.
+    developer = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip()
+    ictool = Path(developer).parent / "Applications/Icon Composer.app/Contents/Executables/ictool"
+    png = BRAND / "furet-icon-macos.png"
+    subprocess.run(
+        [ictool, ICON.parent, "--export-image", "--output-file", png, "--platform", "macOS", "--rendition", "Default",
+         "--width", "1024", "--height", "1024", "--scale", "1"],
+        check=True, capture_output=True,
+    )
+    print(png.relative_to(ROOT))
 
 
 if __name__ == "__main__":
