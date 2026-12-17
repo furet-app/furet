@@ -60,12 +60,6 @@ struct WindowTests {
     #expect(try store.session().map { $0.tabs.map(\.path) } == [[folder.path]])
   }
 
-  private func until(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(condition())
-  }
-
   @Test func twoPanesNeedProAndComeBackWithTheWindow() async throws {
     let folder = try TempFolder(files: [:], folders: ["a"])
     let a = folder.path + "/a"

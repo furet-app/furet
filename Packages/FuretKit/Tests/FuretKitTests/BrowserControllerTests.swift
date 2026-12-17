@@ -24,6 +24,16 @@ final class TempFolder {
   deinit { try? FileManager.default.removeItem(atPath: path) }
 }
 
+/// Waits for a condition that file events or background work make true. The deadline only
+/// matters when it fails: CI runners are several times slower than a Mac.
+func until(
+  _ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation
+) async throws {
+  let deadline = ContinuousClock.now + .seconds(15)
+  while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+  #expect(condition(), sourceLocation: sourceLocation)
+}
+
 struct BrowserControllerTests {
   private func browser(_ folder: TempFolder) async throws -> BrowserController {
     let browser = BrowserController(options: LaunchOptions(directory: folder.path), store: try Store.inMemory())

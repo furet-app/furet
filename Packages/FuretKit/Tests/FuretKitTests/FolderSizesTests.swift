@@ -5,12 +5,6 @@ import Testing
 @testable import FuretKit
 
 struct FolderSizesTests {
-  private func until(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(10)
-    while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(condition())
-  }
-
   @Test func foldersShowWhatTheyHoldOnceProIsUnlockedAndFollowChanges() async throws {
     let folder = try TempFolder(files: ["file": 20], folders: ["big", "small"])
     try Data(count: 50).write(to: URL(fileURLWithPath: folder.path + "/big/a"))
