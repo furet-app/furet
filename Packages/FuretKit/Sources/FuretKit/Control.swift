@@ -231,6 +231,9 @@
       var search: String?
       var searchDone: Bool?
       var status: String
+      /// With two panes: each one's folder, and the one in use (the others fields describe it).
+      var panes: [String]?
+      var activePane: Int?
       var goToFolder: GoToFolder?
     }
 
@@ -291,6 +294,8 @@
         search: browser.search?.query,
         searchDone: browser.search?.progress.done,
         status: browser.statusLabel.stringValue,
+        panes: tab.panes.count > 1 ? tab.panes.map(\.currentDirectory) : nil,
+        activePane: tab.panes.count > 1 ? tab.panes.firstIndex { $0 === browser } : nil,
         goToFolder: panel.map {
           GoToFolder(query: $0.field.stringValue, suggestions: $0.suggestions, selected: $0.table.selectedRow)
         }

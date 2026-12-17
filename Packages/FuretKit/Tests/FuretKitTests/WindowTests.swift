@@ -21,7 +21,7 @@ struct WindowTests {
     #expect(app.windows.map(\.directory) == [folder.path, folder.path])
     #expect(first.window?.tabGroup?.windows.count == 2)
     let session = app.session()
-    #expect(session.map(\.tabs) == [[folder.path, folder.path]])
+    #expect(session.map { $0.tabs.map(\.path) } == [[folder.path, folder.path]])
     #expect(session.first?.selected == 1)
   }
 
@@ -30,8 +30,9 @@ struct WindowTests {
     let (a, b) = (folder.path + "/a", folder.path + "/b")
     let store = try Store.inMemory()
     try store.saveSession(windows: [
-      SessionWindow(frame: "", tabs: [a, folder.path + "/gone/deeper"], selected: 1),
-      SessionWindow(frame: "", tabs: [b], selected: 0),
+      SessionWindow(
+        frame: "", tabs: [SessionTab(path: a), SessionTab(path: folder.path + "/gone/deeper")], selected: 1),
+      SessionWindow(frame: "", tabs: [SessionTab(path: b)], selected: 0),
     ])
     let app = AppController(options: LaunchOptions(), store: store)
 
@@ -39,7 +40,7 @@ struct WindowTests {
     defer { closeAll(app) }
 
     let session = app.session()
-    #expect(session.map(\.tabs) == [[a, folder.path], [b]])
+    #expect(session.map { $0.tabs.map(\.path) } == [[a, folder.path], [b]])
     #expect(session.map(\.selected) == [1, 0])
   }
 
@@ -56,7 +57,78 @@ struct WindowTests {
     app.saveSession()
 
     #expect(app.windows.count == 1)
-    #expect(try store.session().map(\.tabs) == [[folder.path]])
+    #expect(try store.session().map { $0.tabs.map(\.path) } == [[folder.path]])
+  }
+
+  private func until(_ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(condition())
+  }
+
+  @Test func twoPanesNeedProAndComeBackWithTheWindow() async throws {
+    let folder = try TempFolder(files: [:], folders: ["a"])
+    let a = folder.path + "/a"
+    let store = try Store.inMemory()
+    let app = AppController(options: LaunchOptions(directory: folder.path), store: store)
+    app.launch()
+    defer { closeAll(app) }
+    let window = try #require(app.windows.first)
+
+    window.toggleTwoPanes(nil)
+    #expect(window.panes.count == 1)
+    NSApp.windows.first { $0.identifier?.rawValue == "pro" || $0.accessibilityIdentifier() == "pro" }?.close()
+
+    app.pro.startTrial()
+    window.toggleTwoPanes(nil)
+    #expect(window.panes.count == 2)
+    try await until { window.panes[1].listing != nil }
+    await window.panes[1].navigate(to: a)
+    #expect(app.session().first?.tabs == [SessionTab(path: folder.path, second: a)])
+
+    app.saveSession()
+    let again = AppController(options: LaunchOptions(), store: store)
+    again.launch()
+    defer { closeAll(again) }
+    let restored = try #require(again.windows.first)
+    #expect(restored.panes.map(\.currentDirectory) == [folder.path, a])
+
+    // The trial's 14 days of use go by: one pane again.
+    for day in 1...15 { app.pro.recordUse(on: .now + Double(day) * 86_400) }
+    #expect(!app.pro.unlocked)
+    #expect(window.panes.count == 1)
+  }
+
+  @Test func tabGoesToTheOtherPaneAndF5CopiesThere() async throws {
+    let folder = try TempFolder(files: ["notes.txt": 3, "todo.txt": 1], folders: ["b"])
+    let b = folder.path + "/b"
+    let app = AppController(options: LaunchOptions(directory: folder.path), store: try Store.inMemory())
+    app.pro.startTrial()
+    app.launch()
+    defer { closeAll(app) }
+    let window = try #require(app.windows.first)
+    window.toggleTwoPanes(nil)
+    let (left, right) = (window.panes[0], window.panes[1])
+    try await until { left.listing != nil && right.listing != nil }
+    await right.navigate(to: b)
+
+    #expect(left.focusOtherPane())
+    #expect(window.browser === right)
+    #expect(window.window?.title == "b")
+    #expect(right.focusOtherPane())
+    #expect(window.browser === left)
+
+    let notes = try #require((0..<left.table.numberOfRows).first { left.row($0)?.name == "notes.txt" })
+    left.table.selectRowIndexes([notes], byExtendingSelection: false)
+    left.copyToOtherPane(nil)
+    try await until { FileManager.default.fileExists(atPath: b + "/notes.txt") }
+    try await until { right.table.numberOfRows == 1 }
+
+    let todo = try #require((0..<left.table.numberOfRows).first { left.row($0)?.name == "todo.txt" })
+    left.table.selectRowIndexes([todo], byExtendingSelection: false)
+    left.moveToOtherPane(nil)
+    try await until { FileManager.default.fileExists(atPath: b + "/todo.txt") }
+    #expect(!FileManager.default.fileExists(atPath: folder.path + "/todo.txt"))
   }
 }
 

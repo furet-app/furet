@@ -3,11 +3,12 @@ import FuretCore
 
 /// What Furet Pro adds, as the Furet Pro window lists it.
 enum ProFeature: CaseIterable {
-  case folderSizes
+  case folderSizes, twoPanes
 
   var title: String {
     switch self {
     case .folderSizes: String(localized: "Folder sizes", bundle: .module)
+    case .twoPanes: String(localized: "Two panes", bundle: .module)
     }
   }
 
@@ -15,12 +16,18 @@ enum ProFeature: CaseIterable {
     switch self {
     case .folderSizes:
       String(localized: "See how much each folder holds right in the list, and sort by it.", bundle: .module)
+    case .twoPanes:
+      String(
+        localized:
+          "Two folders side by side in one window. Tab goes from one to the other, F5 and F6 copy or move across.",
+        bundle: .module)
     }
   }
 
   var symbol: String {
     switch self {
     case .folderSizes: "chart.bar.doc.horizontal"
+    case .twoPanes: "rectangle.split.2x1"
     }
   }
 }

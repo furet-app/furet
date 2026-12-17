@@ -112,6 +112,25 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     Task { await operations.duplicate(paths) }
   }
 
+  /// F5 and F6, with two panes: into the other pane's folder.
+  @objc func copyToOtherPane(_ sender: Any?) {
+    guard let target = otherPane()?.currentDirectory else { return }
+    let paths = targets(sender)
+    Task { await operations.copy(paths, into: target) }
+  }
+
+  @objc func moveToOtherPane(_ sender: Any?) {
+    guard let target = otherPane()?.currentDirectory else { return }
+    let paths = targets(sender)
+    Task { await operations.move(paths, into: target) }
+  }
+
+  /// Tab, with two panes.
+  func focusOtherPane() -> Bool {
+    guard let other = otherPane() else { return false }
+    return view.window?.makeFirstResponder(other.table) ?? false
+  }
+
   @objc func makeAlias(_ sender: Any?) {
     guard let dir else { return }
     operations.makeAliases(targets(sender), into: dir)
@@ -281,6 +300,8 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       return count > 0
     case #selector(renameSelection(_:)):
       return count == 1
+    case #selector(copyToOtherPane(_:)), #selector(moveToOtherPane(_:)):
+      return count > 0 && otherPane() != nil
     case #selector(getInfo(_:)):
       return listing != nil
     case #selector(share(_:)):
@@ -364,6 +385,11 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     if canCompress(paths) { add(String(localized: "Compress", bundle: .module), #selector(compress(_:))) }
     add(String(localized: "Duplicate", bundle: .module), #selector(duplicateSelection(_:)))
     add(String(localized: "Make Alias", bundle: .module), #selector(makeAlias(_:)))
+    if otherPane() != nil {
+      menu.addItem(.separator())
+      add(String(localized: "Copy to Other Pane", bundle: .module), #selector(copyToOtherPane(_:)))
+      add(String(localized: "Move to Other Pane", bundle: .module), #selector(moveToOtherPane(_:)))
+    }
     menu.addItem(.separator())
     add(String(localized: "Copy", bundle: .module), #selector(copy(_:)))
     add(String(localized: "Copy Path", bundle: .module), #selector(copyPath(_:)))

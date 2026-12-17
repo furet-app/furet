@@ -12,7 +12,7 @@ use crate::{Sort, SortDirection, SortKey};
 
 pub use rusqlite::Error;
 
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 /// Visited folders kept; the least recent go first.
 const MAX_VISITS: i64 = 2000;
 
@@ -24,13 +24,20 @@ pub struct Visit {
   pub last: i64,
 }
 
-/// An open window: where it is on screen (opaque to the core), its tabs' folders in order and
-/// the selected tab.
+/// An open window: where it is on screen (opaque to the core), its tabs in order and the
+/// selected tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionWindow {
   pub frame: String,
-  pub tabs: Vec<PathBuf>,
+  pub tabs: Vec<SessionTab>,
   pub selected: usize,
+}
+
+/// A tab's folder, and the folder of its second pane when it shows two (Furet Pro).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionTab {
+  pub path: PathBuf,
+  pub second: Option<PathBuf>,
 }
 
 pub struct Store {
@@ -104,6 +111,9 @@ impl Store {
          );
          COMMIT;",
       )?;
+    }
+    if version < 4 {
+      conn.execute_batch("ALTER TABLE session_tab ADD COLUMN second TEXT;")?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(Self { conn })
@@ -228,14 +238,19 @@ impl Store {
       .prepare_cached("SELECT position, frame, selected FROM session_window ORDER BY position")?;
     let mut tabs = self
       .conn
-      .prepare_cached("SELECT path FROM session_tab WHERE window = ?1 ORDER BY position")?;
+      .prepare_cached("SELECT path, second FROM session_tab WHERE window = ?1 ORDER BY position")?;
     let rows: Vec<(i64, String, i64)> = windows
       .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
       .collect::<Result<_, _>>()?;
     let mut session = Vec::with_capacity(rows.len());
     for (position, frame, selected) in rows {
-      let tabs: Vec<PathBuf> = tabs
-        .query_map([position], |row| Ok(PathBuf::from(row.get::<_, String>(0)?)))?
+      let tabs: Vec<SessionTab> = tabs
+        .query_map([position], |row| {
+          Ok(SessionTab {
+            path: PathBuf::from(row.get::<_, String>(0)?),
+            second: row.get::<_, Option<String>>(1)?.map(PathBuf::from),
+          })
+        })?
         .collect::<Result<_, _>>()?;
       if tabs.is_empty() {
         continue;
@@ -258,8 +273,13 @@ impl Store {
       )?;
       for (index, tab) in window.tabs.iter().enumerate() {
         transaction.execute(
-          "INSERT INTO session_tab (window, position, path) VALUES (?1, ?2, ?3)",
-          params![position as i64, index as i64, normalize(tab)],
+          "INSERT INTO session_tab (window, position, path, second) VALUES (?1, ?2, ?3, ?4)",
+          params![
+            position as i64,
+            index as i64,
+            normalize(&tab.path),
+            tab.second.as_deref().map(normalize)
+          ],
         )?;
       }
     }
@@ -501,12 +521,24 @@ mod tests {
     let session = vec![
       SessionWindow {
         frame: "front".into(),
-        tabs: vec!["/b".into(), "/a".into()],
+        tabs: vec![
+          SessionTab {
+            path: "/b".into(),
+            second: Some("/d".into()),
+          },
+          SessionTab {
+            path: "/a".into(),
+            second: None,
+          },
+        ],
         selected: 1,
       },
       SessionWindow {
         frame: "back".into(),
-        tabs: vec!["/c".into()],
+        tabs: vec![SessionTab {
+          path: "/c".into(),
+          second: None,
+        }],
         selected: 0,
       },
     ];

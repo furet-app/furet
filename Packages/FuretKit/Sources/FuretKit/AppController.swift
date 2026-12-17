@@ -123,8 +123,10 @@ public final class AppController: NSObject, NSApplicationDelegate, NSMenuItemVal
     return controller
   }
 
-  private func makeWindow(at dir: String, launchTasks: Bool = false) -> BrowserWindowController {
-    let controller = BrowserWindowController(app: self, directory: dir, launchTasks: launchTasks)
+  private func makeWindow(at dir: String, second: String? = nil, launchTasks: Bool = false)
+    -> BrowserWindowController
+  {
+    let controller = BrowserWindowController(app: self, directory: dir, second: second, launchTasks: launchTasks)
     windows.append(controller)
     return controller
   }
@@ -174,7 +176,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSMenuItemVal
       saved.append(
         SessionWindow(
           frame: window.frameDescriptor,
-          tabs: group.compactMap { controller(for: $0)?.directory },
+          tabs: group.compactMap { controller(for: $0)?.sessionTab },
           selected: UInt32(group.firstIndex { $0 === selected } ?? 0)
         )
       )
@@ -186,7 +188,9 @@ public final class AppController: NSObject, NSApplicationDelegate, NSMenuItemVal
   /// nearest existing parent.
   func restore(_ session: [SessionWindow]) {
     for saved in session.reversed() {
-      let tabs = saved.tabs.map { makeWindow(at: Self.existingFolder($0)) }
+      let tabs = saved.tabs.map {
+        makeWindow(at: Self.existingFolder($0.path), second: $0.second.map(Self.existingFolder))
+      }
       guard let first = tabs.first, let window = first.window else { continue }
       if !saved.frame.isEmpty { window.setFrame(from: saved.frame) }
       first.showWindow(nil)

@@ -1,4 +1,5 @@
 import AppKit
+import FuretCore
 
 extension NSToolbarItem.Identifier {
   static let back = NSToolbarItem.Identifier("back")
@@ -6,21 +7,32 @@ extension NSToolbarItem.Identifier {
   static let search = NSToolbarItem.Identifier("search")
 }
 
-/// A browser window, or one tab of a window: the sidebar and one folder, with back, forward
-/// and search in the toolbar.
-final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
-  let browser: BrowserController
+/// A browser window, or one tab of a window: the sidebar and one folder, or two side by side
+/// (Furet Pro), with back, forward and search in the toolbar.
+final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate,
+  NSMenuItemValidation
+{
+  /// The pane in use: the toolbar, the sidebar and the title follow it.
+  private(set) var browser: BrowserController
+  /// Left to right.
+  private(set) var panes: [BrowserController]
   let sidebar = SidebarController()
+  private let paneSplit = NSSplitViewController()
+  private var searchToolbarItem: NSSearchToolbarItem?
   private weak var app: AppController?
-  private let initialDirectory: String
 
-  /// The folder shown, or the one being opened.
-  var directory: String { browser.history.current ?? initialDirectory }
+  /// The folder shown in the pane in use, or the one being opened.
+  var directory: String { browser.currentDirectory }
 
-  init(app: AppController, directory: String, launchTasks: Bool = false) {
+  /// What the session remembers of this tab.
+  var sessionTab: SessionTab {
+    SessionTab(path: panes[0].currentDirectory, second: panes.count > 1 ? panes[1].currentDirectory : nil)
+  }
+
+  init(app: AppController, directory: String, second: String? = nil, launchTasks: Bool = false) {
     self.app = app
-    initialDirectory = directory
     browser = BrowserController(options: app.options, store: app.store, pro: app.pro)
+    panes = [browser]
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -34,7 +46,10 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     sidebarItem.minimumThickness = 150
     sidebarItem.maximumThickness = 300
     split.addSplitViewItem(sidebarItem)
-    split.addSplitViewItem(NSSplitViewItem(viewController: browser))
+    paneSplit.splitView.isVertical = true
+    paneSplit.splitView.dividerStyle = .thin
+    paneSplit.addSplitViewItem(NSSplitViewItem(viewController: browser))
+    split.addSplitViewItem(NSSplitViewItem(viewController: paneSplit))
     split.splitView.autosaveName = "Browser"
     window.contentViewController = split
 
@@ -50,22 +65,103 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     window.isReleasedWhenClosed = false
     window.delegate = self
 
-    sidebar.didSelect = { [weak browser] path in
-      guard let browser else { return }
+    sidebar.didSelect = { [weak self] path in
+      guard let browser = self?.browser else { return }
       Task { await browser.navigate(to: path) }
     }
-    browser.didNavigate = { [weak self] path in
-      self?.sidebar.highlight(path)
-      let name = FileManager.default.displayName(atPath: path)
-      self?.browser.searchItem?.searchField.placeholderString = String(localized: "Search “\(name)”", bundle: .module)
-      self?.window?.toolbar?.validateVisibleItems()
-      self?.app?.scheduleSave()
+    configure(browser)
+    browser.start(at: directory, launchTasks: launchTasks)
+    if let second, app.pro.unlocked { addPane(at: second) }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(proDidChange), name: ProController.didChange, object: app.pro)
+  }
+
+  private func configure(_ pane: BrowserController) {
+    pane.didNavigate = { [weak self, weak pane] path in
+      guard let self else { return }
+      if pane === self.browser { self.follow(path) }
+      self.app?.scheduleSave()
     }
-    browser.openInNewTab = { [weak self] path in
+    pane.openInNewTab = { [weak self] path in
       guard let self else { return }
       self.app?.openTab(at: path, nextTo: self)
     }
-    browser.start(at: directory, launchTasks: launchTasks)
+    pane.didBecomeActive = { [weak self, weak pane] in
+      if let pane { self?.activate(pane) }
+    }
+    pane.otherPane = { [weak self, weak pane] in
+      self?.panes.first { $0 !== pane }
+    }
+  }
+
+  /// The sidebar, the search field, the toolbar and the title follow the pane in use.
+  private func follow(_ path: String) {
+    sidebar.highlight(path)
+    let name = FileManager.default.displayName(atPath: path)
+    searchToolbarItem?.searchField.placeholderString = String(localized: "Search “\(name)”", bundle: .module)
+    window?.title = name
+    window?.representedURL = URL(fileURLWithPath: path)
+    window?.toolbar?.validateVisibleItems()
+  }
+
+  private func activate(_ pane: BrowserController) {
+    guard pane !== browser, panes.contains(where: { $0 === pane }) else { return }
+    browser.isActive = false
+    browser.searchItem = nil
+    browser = pane
+    pane.isActive = true
+    if let item = searchToolbarItem {
+      wire(item)
+      item.searchField.stringValue = pane.search?.query ?? ""
+    }
+    follow(pane.currentDirectory)
+  }
+
+  // MARK: Two panes
+
+  /// View > Show Two Panes: the second pane opens on the same folder. While Furet Pro is
+  /// locked, the Furet Pro window opens instead.
+  @objc func toggleTwoPanes(_ sender: Any?) {
+    if panes.count > 1 {
+      closeOtherPane()
+    } else if app?.pro.unlock(.twoPanes) == true {
+      addPane(at: directory)
+    }
+  }
+
+  private func addPane(at dir: String) {
+    guard let app, panes.count == 1 else { return }
+    let pane = BrowserController(options: app.options, store: app.store, pro: app.pro)
+    pane.isActive = false
+    configure(pane)
+    panes.append(pane)
+    paneSplit.addSplitViewItem(NSSplitViewItem(viewController: pane))
+    paneSplit.splitView.layoutSubtreeIfNeeded()
+    paneSplit.splitView.setPosition(paneSplit.splitView.bounds.width / 2, ofDividerAt: 0)
+    pane.start(at: dir)
+    app.scheduleSave()
+  }
+
+  /// Keeps the pane in use.
+  private func closeOtherPane() {
+    guard let other = panes.first(where: { $0 !== browser }) else { return }
+    other.endSearch()
+    other.goToFolderPanel?.close()
+    if let item = paneSplit.splitViewItems.first(where: { $0.viewController === other }) {
+      paneSplit.removeSplitViewItem(item)
+    }
+    panes = [browser]
+    app?.scheduleSave()
+  }
+
+  /// A trial over or a license gone: back to one pane.
+  @objc private func proDidChange() {
+    if app?.pro.unlocked == false { closeOtherPane() }
+  }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(toggleTwoPanes(_:)) { menuItem.state = panes.count > 1 ? .on : .off }
+    return true
   }
 
   @available(*, unavailable)
@@ -89,7 +185,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   // MARK: Window
 
   func windowWillClose(_ notification: Notification) {
-    browser.goToFolderPanel?.close()
+    for pane in panes { pane.goToFolderPanel?.close() }
     app?.windowWillClose(self)
   }
 
@@ -110,8 +206,6 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     let field = item.searchField
     field.setAccessibilityIdentifier("search")
     field.sendsSearchStringImmediately = true
-    field.delegate = browser
-    field.target = browser
     field.action = #selector(BrowserController.searchFieldChanged(_:))
     if let dir = browser.listing?.dir() {
       field.placeholderString = String(
@@ -119,8 +213,16 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
         bundle: .module
       )
     }
-    browser.searchItem = item
+    searchToolbarItem = item
+    wire(item)
     return item
+  }
+
+  /// The search field searches the pane in use.
+  private func wire(_ item: NSSearchToolbarItem) {
+    item.searchField.delegate = browser
+    item.searchField.target = browser
+    browser.searchItem = item
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

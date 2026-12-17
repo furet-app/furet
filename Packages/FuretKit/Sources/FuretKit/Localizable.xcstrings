@@ -321,6 +321,16 @@
         }
       }
     },
+    "Copy to Other Pane": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier dans l'autre panneau"
+          }
+        }
+      }
+    },
     "Couldn't eject “%@”": {
       "localizations": {
         "fr": {
@@ -721,6 +731,16 @@
         }
       }
     },
+    "Move to Other Pane": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer dans l'autre panneau"
+          }
+        }
+      }
+    },
     "Move to Trash": {
       "localizations": {
         "fr": {
@@ -981,6 +1001,16 @@
         }
       }
     },
+    "Show Two Panes": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher deux panneaux"
+          }
+        }
+      }
+    },
     "Size": {
       "localizations": {
         "fr": {
@@ -1077,6 +1107,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Essayez toutes les fonctions Pro gratuitement pendant %lld jours d'utilisation."
+          }
+        }
+      }
+    },
+    "Two folders side by side in one window. Tab goes from one to the other, F5 and F6 copy or move across.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deux dossiers côte à côte dans une fenêtre. Tab passe de l'un à l'autre, F5 et F6 copient ou déplacent de l'un vers l'autre."
+          }
+        }
+      }
+    },
+    "Two panes": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deux panneaux"
           }
         }
       }

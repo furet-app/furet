@@ -500,12 +500,20 @@ pub struct FolderSort {
   pub ascending: bool,
 }
 
-/// An open window: its frame as AppKit describes it, its tabs' folders and the selected tab.
+/// An open window: its frame as AppKit describes it, its tabs and the selected tab.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SessionWindow {
   pub frame: String,
-  pub tabs: Vec<String>,
+  pub tabs: Vec<SessionTab>,
   pub selected: u32,
+}
+
+/// A tab's folder, and its second pane's when it shows two (Furet Pro).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionTab {
+  pub path: String,
+  #[uniffi(default = None)]
+  pub second: Option<String>,
 }
 
 /// Where Furet Pro stands on this computer. Times are seconds since the Unix epoch.
@@ -650,7 +658,14 @@ impl Store {
         .into_iter()
         .map(|window| SessionWindow {
           frame: window.frame,
-          tabs: window.tabs.iter().map(|tab| string(tab)).collect(),
+          tabs: window
+            .tabs
+            .iter()
+            .map(|tab| SessionTab {
+              path: string(&tab.path),
+              second: tab.second.as_deref().map(string),
+            })
+            .collect(),
           selected: window.selected as u32,
         })
         .collect(),
@@ -710,7 +725,14 @@ impl Store {
       .into_iter()
       .map(|window| store::SessionWindow {
         frame: window.frame,
-        tabs: paths(window.tabs),
+        tabs: window
+          .tabs
+          .into_iter()
+          .map(|tab| store::SessionTab {
+            path: tab.path.into(),
+            second: tab.second.map(PathBuf::from),
+          })
+          .collect(),
         selected: window.selected as usize,
       })
       .collect();
@@ -1091,7 +1113,16 @@ mod tests {
     let store = Store::in_memory().unwrap();
     let session = vec![SessionWindow {
       frame: "0 0 800 600".into(),
-      tabs: vec!["/a".into(), "/b".into()],
+      tabs: vec![
+        SessionTab {
+          path: "/a".into(),
+          second: Some("/c".into()),
+        },
+        SessionTab {
+          path: "/b".into(),
+          second: None,
+        },
+      ],
       selected: 1,
     }];
     store.save_session(session.clone()).unwrap();

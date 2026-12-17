@@ -103,6 +103,19 @@ final class BrowserController: NSViewController {
   var openInNewTab: ((String) -> Void)?
   /// Go to Folder, while it shows.
   var goToFolderPanel: GoToFolderController?
+  /// The pane the window's title, toolbar and sidebar follow: the one of two panes in use.
+  /// The other one's path bar fades.
+  var isActive = true {
+    didSet { bottomBar.alphaValue = isActive ? 1 : 0.5 }
+  }
+  private let bottomBar = NSStackView()
+  /// The table got focus: this pane is the one in use now.
+  var didBecomeActive: (() -> Void)?
+  /// The other of two panes.
+  var otherPane: () -> BrowserController? = { nil }
+  private(set) var startDirectory = ""
+  /// The folder shown, or the one being opened.
+  var currentDirectory: String { history.current ?? startDirectory }
 
   init(options: LaunchOptions, store: Store, pro: ProController? = nil) {
     self.options = options
@@ -122,6 +135,8 @@ final class BrowserController: NSViewController {
     configureTable()
     scrollView.documentView = table
     scrollView.hasVerticalScroller = true
+    // Narrow panes scroll to the columns they can't show.
+    scrollView.hasHorizontalScroller = true
     scrollView.autohidesScrollers = true
 
     pathControl.setAccessibilityIdentifier("path")
@@ -136,7 +151,8 @@ final class BrowserController: NSViewController {
     statusLabel.textColor = .secondaryLabelColor
     statusLabel.lineBreakMode = .byTruncatingTail
     statusLabel.setContentHuggingPriority(.required, for: .horizontal)
-    let bottomBar = NSStackView(views: [pathControl, statusLabel])
+    bottomBar.setViews([pathControl, statusLabel], in: .leading)
+    bottomBar.alphaValue = isActive ? 1 : 0.5
     bottomBar.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 4, right: 12)
     bottomBar.spacing = 12
 
@@ -199,6 +215,7 @@ final class BrowserController: NSViewController {
 
   /// Opens `dir`; the launch window then runs the search, snapshot or benchmark asked for.
   func start(at dir: String, launchTasks: Bool = false) {
+    startDirectory = dir
     Task {
       await navigate(to: dir)
       guard launchTasks else { return }
@@ -320,8 +337,10 @@ final class BrowserController: NSViewController {
     self.listing = listing
     rowCache.removeAll()
     let dir = listing.dir()
-    view.window?.title = FileManager.default.displayName(atPath: dir)
-    view.window?.representedURL = URL(fileURLWithPath: dir)
+    if isActive {
+      view.window?.title = FileManager.default.displayName(atPath: dir)
+      view.window?.representedURL = URL(fileURLWithPath: dir)
+    }
     pathControl.url = URL(fileURLWithPath: dir)
     table.reloadData()
     table.scrollRowToVisible(0)

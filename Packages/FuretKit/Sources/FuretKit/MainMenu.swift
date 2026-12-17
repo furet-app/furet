@@ -40,6 +40,10 @@ public enum MainMenu {
     file.addItem(item("Compress", #selector(BrowserController.compress(_:))))
     file.addItem(item("Duplicate", #selector(BrowserController.duplicateSelection(_:)), "d"))
     file.addItem(item("Make Alias", #selector(BrowserController.makeAlias(_:)), "a", [.command, .control]))
+    file.addItem(
+      item("Copy to Other Pane", #selector(BrowserController.copyToOtherPane(_:)), function(NSF5FunctionKey), []))
+    file.addItem(
+      item("Move to Other Pane", #selector(BrowserController.moveToOtherPane(_:)), function(NSF6FunctionKey), []))
     file.addItem(item("Quick Look", #selector(BrowserController.quickLook(_:)), "y"))
     file.addItem(item("Share…", #selector(BrowserController.share(_:))))
     file.addItem(item("Reveal in Finder", #selector(BrowserController.revealInFinder(_:)), "r"))
@@ -62,6 +66,7 @@ public enum MainMenu {
 
     let view = submenu(of: bar, String(localized: "View", bundle: .module))
     view.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
+    view.addItem(item("Show Two Panes", #selector(BrowserWindowController.toggleTwoPanes(_:)), "\\"))
     view.addItem(
       item("Show Hidden Files", #selector(BrowserController.toggleHiddenFiles(_:)), ".", [.command, .shift]))
     view.addItem(item("Show Folder Sizes", #selector(AppController.toggleFolderSizes(_:))))
@@ -137,6 +142,8 @@ public enum MainMenu {
     item.keyEquivalentModifierMask = modifiers
     return item
   }
+
+  private static func function(_ key: Int) -> String { arrow(key) }
 
   private static func arrow(_ key: Int) -> String {
     String(UnicodeScalar(UInt16(key)).map(Character.init) ?? " ")

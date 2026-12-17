@@ -2,6 +2,7 @@ import AppKit
 
 nonisolated enum KeyCode {
   static let `return`: UInt16 = 36
+  static let tab: UInt16 = 48
   static let space: UInt16 = 49
   static let delete: UInt16 = 51
   static let enter: UInt16 = 76
@@ -14,6 +15,12 @@ nonisolated enum KeyCode {
 /// Keys the menus don't carry; ⌘ shortcuts come from the main menu.
 final class FileTableView: NSTableView {
   weak var browser: BrowserController?
+
+  override func becomeFirstResponder() -> Bool {
+    guard super.becomeFirstResponder() else { return false }
+    browser?.didBecomeActive?()
+    return true
+  }
 
   override func keyDown(with event: NSEvent) {
     let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
@@ -34,6 +41,7 @@ final class FileTableView: NSTableView {
     case KeyCode.space: browser?.toggleQuickLook()
     case KeyCode.return, KeyCode.enter: browser?.renameSelection(nil)
     case KeyCode.delete: browser?.goToEnclosingFolder(nil)
+    case KeyCode.tab where browser?.focusOtherPane() == true: break
     default: super.keyDown(with: event)
     }
   }
