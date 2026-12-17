@@ -63,6 +63,7 @@ public enum MainMenu {
     edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
     edit.addItem(.separator())
     edit.addItem(item("Find…", #selector(BrowserController.find(_:)), "f"))
+    edit.addItem(item("Find in Contents…", #selector(BrowserController.findInContents(_:)), "f", [.command, .shift]))
 
     let view = submenu(of: bar, String(localized: "View", bundle: .module))
     view.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))

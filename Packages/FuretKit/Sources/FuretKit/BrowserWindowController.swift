@@ -98,7 +98,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   private func follow(_ path: String) {
     sidebar.highlight(path)
     let name = FileManager.default.displayName(atPath: path)
-    searchToolbarItem?.searchField.placeholderString = String(localized: "Search “\(name)”", bundle: .module)
+    browser.updateSearchField()
     window?.title = name
     window?.representedURL = URL(fileURLWithPath: path)
     window?.toolbar?.validateVisibleItems()
@@ -207,12 +207,6 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     field.setAccessibilityIdentifier("search")
     field.sendsSearchStringImmediately = true
     field.action = #selector(BrowserController.searchFieldChanged(_:))
-    if let dir = browser.listing?.dir() {
-      field.placeholderString = String(
-        localized: "Search “\(FileManager.default.displayName(atPath: dir))”",
-        bundle: .module
-      )
-    }
     searchToolbarItem = item
     wire(item)
     return item
@@ -222,7 +216,9 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   private func wire(_ item: NSSearchToolbarItem) {
     item.searchField.delegate = browser
     item.searchField.target = browser
+    item.searchField.searchMenuTemplate = browser.searchMenu()
     browser.searchItem = item
+    browser.updateSearchField()
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

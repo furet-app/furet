@@ -2,7 +2,7 @@
 
 ## Layout
 
-- `crates/furet-core`: the UI-free core (listing with folders expanded inline, sorting, file operations, search, Go to Folder, folder sizes, the SQLite store), shared by every platform's UI.
+- `crates/furet-core`: the UI-free core (listing with folders expanded inline, sorting, file operations, search by name and inside files, Go to Folder, folder sizes, the SQLite store), shared by every platform's UI.
 - `crates/furet-ffi`: its UniFFI surface for Swift. Listings stay in Rust and are immutable (a sort returns a new one sharing the entries), so the UI sorts off the main thread and pulls only the rows it shows.
 - `Packages/FuretKit`: local package with the AppKit UI (`FuretKit`), the generated bindings (`FuretCore`), the core as a binary target (`FuretFFI`) and the tests (`FuretKitTests`, Swift Testing, also run by the Furet scheme).
 - `Apps/macOS`: thin app target: creates the `AppController` and, in Release builds only, Sparkle's updater.
@@ -62,7 +62,7 @@ scripts/run.sh FURET_STATE=memory && scripts/furet state  # the Debug app, drive
 swift format format --in-place --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
 swift format lint --strict --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
 cargo run --release -p furet-core --example bench_list -- <dir>          # listing and sort timings
-cargo run --release -p furet-core --example bench_search -- <dir> [query,query...]  # walk and query timings, top results
+cargo run --release -p furet-core --example bench_search -- <dir> [query,query...] [--contents]  # walk and query timings, top results
 FURET_DIR=<dir> FURET_BENCH=1 build/DerivedData/Build/Products/Release/Furet.app/Contents/MacOS/Furet  # after a -configuration Release build
 scripts/release.sh [--publish]                                           # signed, notarized DMG and appcast
 ```

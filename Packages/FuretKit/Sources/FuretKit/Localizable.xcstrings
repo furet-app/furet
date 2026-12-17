@@ -61,6 +61,46 @@
         }
       }
     },
+    "%lld files containing “%@”": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file containing “%@”"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files containing “%@”"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichier contenant « %@ »"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fichiers contenant « %@ »"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld items": {
       "localizations": {
         "en": {
@@ -157,6 +197,46 @@
           "stringUnit": {
             "state": "translated",
             "value": ", %@ disponibles"
+          }
+        }
+      }
+    },
+    ", searching (%lld files read so far)": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": ", searching (%lld file read so far)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": ", searching (%lld files read so far)"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": ", recherche en cours (%lld fichier lu)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": ", recherche en cours (%lld fichiers lus)"
+                }
+              }
+            }
           }
         }
       }
@@ -517,6 +597,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher"
+          }
+        }
+      }
+    },
+    "Find files by the text inside them, in a folder and everything under it, as you type.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trouvez des fichiers par le texte qu’ils contiennent, dans un dossier et tout ce qu’il renferme, au fil de la frappe."
+          }
+        }
+      }
+    },
+    "Find in Contents…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher dans le contenu…"
           }
         }
       }
@@ -1021,6 +1121,46 @@
         }
       }
     },
+    "Search Contents": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher dans le contenu"
+          }
+        }
+      }
+    },
+    "Search Contents of “%@”": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher dans le contenu de « %@ »"
+          }
+        }
+      }
+    },
+    "Search Names": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher dans les noms"
+          }
+        }
+      }
+    },
+    "Search in contents": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche dans le contenu"
+          }
+        }
+      }
+    },
     "Search “%@”": {
       "localizations": {
         "fr": {
@@ -1427,6 +1567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "les %1$lld meilleurs résultats sur %2$lld"
+          }
+        }
+      }
+    },
+    "first %lld of %lld files containing “%@”": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld premiers fichiers sur %2$lld contenant « %3$@ »"
           }
         }
       }

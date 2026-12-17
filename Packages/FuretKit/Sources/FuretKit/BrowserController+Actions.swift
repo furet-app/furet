@@ -338,8 +338,11 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     case #selector(newFolder(_:)):
       // Results have no folder of their own to create in.
       return listing != nil && search?.showsResults != true
-    case #selector(find(_:)):
+    case #selector(find(_:)), #selector(findInContents(_:)):
       return searchItem != nil
+    case #selector(chooseSearchMode(_:)):
+      menuItem?.state = (menuItem?.tag == 1) == (searchMode == .contents) ? .on : .off
+      return true
     case #selector(goBack(_:)):
       return history.canGoBack
     case #selector(goForward(_:)):

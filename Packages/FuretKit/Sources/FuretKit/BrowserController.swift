@@ -85,6 +85,8 @@ final class BrowserController: NSViewController {
   var showingSort = false
   /// The search under the shown folder, while the search field is in use.
   var search: SearchSession?
+  /// What the search field looks for: names, or the text inside files (Furet Pro).
+  var searchMode = SearchMode.names
   /// The toolbar's search field, which ⌘F focuses.
   weak var searchItem: NSSearchToolbarItem?
 
@@ -128,6 +130,8 @@ final class BrowserController: NSViewController {
     for name in [ProController.didChange, Self.folderSizesDidChange] {
       NotificationCenter.default.addObserver(self, selector: #selector(updateFolderSizes), name: name, object: nil)
     }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(leaveLockedSearch), name: ProController.didChange, object: nil)
   }
 
   @available(*, unavailable)

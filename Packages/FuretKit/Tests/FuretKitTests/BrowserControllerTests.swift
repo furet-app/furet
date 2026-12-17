@@ -210,4 +210,37 @@ struct SearchTests {
     #expect(browser.search == nil)
     #expect(browser.table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("folder"))?.isHidden == true)
   }
+
+  @Test func searchesTheTextInsideFiles() async throws {
+    let folder = try TempFolder(files: [:], folders: ["inner"])
+    try "Buy milk".write(toFile: folder.path + "/inner/todo.md", atomically: true, encoding: .utf8)
+    try "nothing".write(toFile: folder.path + "/milk notes.txt", atomically: true, encoding: .utf8)
+    let browser = try await browser(folder)
+    browser.searchMode = .contents
+    let menu = browser.searchMenu()
+    for item in menu.items { _ = browser.validateUserInterfaceItem(item) }
+    #expect(menu.items.map(\.state) == [.off, .on])
+
+    await search(browser, "MILK")
+    try #require(browser.search?.contents).wait()
+    await browser.refreshResults()
+
+    #expect(names(browser) == ["todo.md"])
+    #expect(browser.statusLabel.stringValue.contains("“MILK”"))
+
+    browser.searchMode = .names
+    await browser.setSearchQuery("milk")
+    #expect(names(browser) == ["milk notes.txt"])
+    #expect(browser.search?.contents == nil)
+
+    await browser.navigate(to: folder.path + "/inner")
+    #expect(browser.searchMode == .names)
+  }
+
+  @Test func searchingContentsNeedsPro() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1], folders: [])
+    let browser = try await browser(folder)
+    browser.findInContents(nil)
+    #expect(browser.searchMode == .names)
+  }
 }

@@ -100,12 +100,14 @@ pub struct Matches {
 }
 
 /// One item found, by its path relative to the search root.
-struct Candidate {
-  path: Box<str>,
+pub(crate) struct Candidate {
+  pub(crate) path: Box<str>,
   /// Where the name starts in `path`.
   name_at: u32,
   /// 1 inside build output or dependencies.
-  tier: u8,
+  pub(crate) tier: u8,
+  /// A regular file: the only items whose contents are searched.
+  pub(crate) is_file: bool,
 }
 
 struct Job {
@@ -123,10 +125,10 @@ struct Queue {
   done: bool,
 }
 
-struct Shared {
-  found: RwLock<Vec<Candidate>>,
+pub(crate) struct Shared {
+  pub(crate) found: RwLock<Vec<Candidate>>,
   queue: Mutex<Queue>,
-  changed: Condvar,
+  pub(crate) changed: Condvar,
   cancelled: AtomicBool,
   options: Options,
   /// Folders on other volumes are found but not searched into, like `find -xdev`.
@@ -187,6 +189,10 @@ impl Search {
     &self.root
   }
 
+  pub(crate) fn shared(&self) -> &Arc<Shared> {
+    &self.shared
+  }
+
   pub fn progress(&self) -> Progress {
     let done = self.shared.lock_queue().done;
     Progress {
@@ -206,8 +212,7 @@ impl Search {
   pub fn cancel(&self) {
     self.shared.cancelled.store(true, Ordering::Relaxed);
     // Under the lock, so a worker can't miss the wake-up between its check and its wait.
-    let _queue = self.shared.lock_queue();
-    self.shared.changed.notify_all();
+    self.shared.wake();
   }
 
   /// The `limit` best matches for `query` among what was found so far.
@@ -288,9 +293,33 @@ impl Shared {
   fn lock_queue(&self) -> MutexGuard<'_, Queue> {
     self.queue.lock().unwrap_or_else(|e| e.into_inner())
   }
+
+  /// The item at `index` once the walk found it; None when the walk ends before.
+  pub(crate) fn wait_for<T>(&self, index: usize, cancelled: &AtomicBool, f: impl Fn(&Candidate) -> T) -> Option<T> {
+    loop {
+      if let Some(candidate) = read(&self.found).get(index) {
+        return Some(f(candidate));
+      }
+      let queue = self.lock_queue();
+      // Read again under the lock: the walk notifies under it after adding what it found.
+      if read(&self.found).len() > index {
+        continue;
+      }
+      if queue.done || cancelled.load(Ordering::Relaxed) {
+        return None;
+      }
+      drop(self.changed.wait(queue).unwrap_or_else(|e| e.into_inner()));
+    }
+  }
+
+  /// Wakes whoever waits for the walk.
+  pub(crate) fn wake(&self) {
+    let _queue = self.lock_queue();
+    self.changed.notify_all();
+  }
 }
 
-fn read(found: &RwLock<Vec<Candidate>>) -> std::sync::RwLockReadGuard<'_, Vec<Candidate>> {
+pub(crate) fn read(found: &RwLock<Vec<Candidate>>) -> std::sync::RwLockReadGuard<'_, Vec<Candidate>> {
   found.read().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -382,7 +411,8 @@ fn list(job: &Job, shared: &Shared) -> (Vec<Candidate>, Vec<Job>) {
     } else {
       format!("{}/{name}", job.relative)
     };
-    let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+    let file_type = entry.file_type().ok();
+    let is_dir = file_type.is_some_and(|t| t.is_dir());
     if is_dir && !is_package(&name) && same_device(&entry, shared) {
       let tier = if NOISE.contains(&name.as_str()) { 1 } else { job.tier };
       jobs.push(Job {
@@ -395,6 +425,7 @@ fn list(job: &Job, shared: &Shared) -> (Vec<Candidate>, Vec<Job>) {
       name_at: (relative.len() - name.len()) as u32,
       path: relative.into_boxed_str(),
       tier: job.tier,
+      is_file: file_type.is_some_and(|t| t.is_file()),
     });
   }
   (candidates, jobs)

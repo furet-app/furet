@@ -3,13 +3,14 @@ import FuretCore
 
 /// What Furet Pro adds, as the Furet Pro window lists it.
 enum ProFeature: CaseIterable {
-  case folderSizes, twoPanes, batchRename
+  case folderSizes, twoPanes, batchRename, contentSearch
 
   var title: String {
     switch self {
     case .folderSizes: String(localized: "Folder sizes", bundle: .module)
     case .twoPanes: String(localized: "Two panes", bundle: .module)
     case .batchRename: String(localized: "Batch rename", bundle: .module)
+    case .contentSearch: String(localized: "Search in contents", bundle: .module)
     }
   }
 
@@ -27,6 +28,10 @@ enum ProFeature: CaseIterable {
         localized:
           "Rename many items at once: replace text, add some, or number them, with every new name shown first.",
         bundle: .module)
+    case .contentSearch:
+      String(
+        localized: "Find files by the text inside them, in a folder and everything under it, as you type.",
+        bundle: .module)
     }
   }
 
@@ -35,6 +40,7 @@ enum ProFeature: CaseIterable {
     case .folderSizes: "chart.bar.doc.horizontal"
     case .twoPanes: "rectangle.split.2x1"
     case .batchRename: "character.cursor.ibeam"
+    case .contentSearch: "doc.text.magnifyingglass"
     }
   }
 }

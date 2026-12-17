@@ -2,6 +2,7 @@
 //! folder sizes, Furet Pro's license rules and what is remembered between launches. Shared by every platform's UI.
 
 pub mod batch_rename;
+pub mod contents;
 pub mod folder_sizes;
 pub mod fuzzy;
 pub mod jump;

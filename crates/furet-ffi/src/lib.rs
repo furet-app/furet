@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use furet_core::{
-  Entry, EntryKind, ListOptions, Sort, SortDirection, SortKey as CoreSortKey, batch_rename, folder_sizes, jump,
-  license, ops, search, size, store,
+  Entry, EntryKind, ListOptions, Sort, SortDirection, SortKey as CoreSortKey, batch_rename, contents, folder_sizes,
+  jump, license, ops, search, size, store,
 };
 
 uniffi::setup_scaffolding!();
@@ -432,16 +432,77 @@ impl Search {
   /// The `limit` best matches for `query`, read from disk now: items gone since the walk saw
   /// them are left out.
   pub fn results(&self, query: String, limit: u32) -> SearchResults {
-    let matches = self.0.matches(&query, limit as usize);
+    SearchResults::new(self.0.root(), self.0.matches(&query, limit as usize))
+  }
+
+  /// Starts reading the files the walk finds for `text` (Furet Pro). `previous`, a search of
+  /// the same walk for part of `text`, spares reading files it did not match.
+  pub fn search_contents(
+    &self,
+    text: String,
+    previous: Option<Arc<ContentSearch>>,
+  ) -> Result<Arc<ContentSearch>, FuretError> {
+    let previous = previous.as_ref().map(|p| &p.contents);
+    Ok(Arc::new(ContentSearch {
+      contents: contents::Contents::start(&self.0, &text, previous)?,
+      root: self.0.root().to_path_buf(),
+    }))
+  }
+}
+
+impl SearchResults {
+  fn new(root: &Path, matches: search::Matches) -> Self {
     let entries = matches
       .paths
       .iter()
       .filter_map(|path| furet_core::entry_at(path).ok())
       .collect();
-    SearchResults {
-      listing: Arc::new(Listing::ranked(self.0.root().to_path_buf(), entries)),
+    Self {
+      listing: Arc::new(Listing::ranked(root.to_path_buf(), entries)),
       total: matches.total as u64,
     }
+  }
+}
+
+/// How far a search inside files got.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct ContentProgress {
+  pub read: u64,
+  pub matched: u64,
+  pub done: bool,
+}
+
+/// A search for a text inside the files a search's walk finds, in the background until done,
+/// cancelled or released.
+#[derive(uniffi::Object)]
+pub struct ContentSearch {
+  contents: contents::Contents,
+  root: PathBuf,
+}
+
+#[uniffi::export]
+impl ContentSearch {
+  pub fn progress(&self) -> ContentProgress {
+    let progress = self.contents.progress();
+    ContentProgress {
+      read: progress.read as u64,
+      matched: progress.matched as u64,
+      done: progress.done,
+    }
+  }
+
+  /// Blocks until done: tests.
+  pub fn wait(&self) {
+    self.contents.wait();
+  }
+
+  pub fn cancel(&self) {
+    self.contents.cancel();
+  }
+
+  /// The first `limit` files that contain the text, read from disk now.
+  pub fn results(&self, limit: u32) -> SearchResults {
+    SearchResults::new(&self.root, self.contents.matches(limit as usize))
   }
 }
 
@@ -1137,6 +1198,20 @@ mod tests {
     assert_eq!(results.listing.dir(), dir.path().to_string_lossy());
     let by_size = results.listing.sorted(SortKey::Size, false);
     assert_eq!(names(&by_size), ["A9.md", "a10.md"]);
+  }
+
+  #[test]
+  fn content_search_lists_the_files_containing_the_text() {
+    let (dir, _) = listing();
+    let search = Search::start(dir.path().to_string_lossy().into_owned(), false).unwrap();
+    let contents = search.search_contents("23".into(), None).unwrap();
+    contents.wait();
+    let results = contents.results(10);
+    assert_eq!(names(&results.listing), ["A9.md", "b.txt"]);
+    let narrowed = search.search_contents("234".into(), Some(contents)).unwrap();
+    narrowed.wait();
+    assert_eq!(names(&narrowed.results(10).listing), ["b.txt"]);
+    assert_eq!(narrowed.progress().read, 2);
   }
 
   #[test]

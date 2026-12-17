@@ -232,6 +232,7 @@
       var canGoBack: Bool
       var canGoForward: Bool
       var search: String?
+      var searchMode: String
       var searchDone: Bool?
       var status: String
       /// With two panes: each one's folder, and the one in use (the others fields describe it).
@@ -295,7 +296,8 @@
         canGoBack: browser.history.canGoBack,
         canGoForward: browser.history.canGoForward,
         search: browser.search?.query,
-        searchDone: browser.search?.progress.done,
+        searchMode: "\(browser.searchMode)",
+        searchDone: browser.search?.isDone,
         status: browser.statusLabel.stringValue,
         panes: tab.panes.count > 1 ? tab.panes.map(\.currentDirectory) : nil,
         activePane: tab.panes.count > 1 ? tab.panes.firstIndex { $0 === browser } : nil,
@@ -459,7 +461,9 @@
       } else {
         throw ControlError(description: "unknown key \(key)")
       }
-      if NSApp.keyWindow == nil, !modifiers.isDisjoint(with: [.command, .control]),
+      // Without a key window, and for ⇧⌘ combos: a made-up ⇧⌘F event runs ⌘F's item, not ⇧⌘F's.
+      if NSApp.keyWindow == nil || modifiers.isSuperset(of: [.command, .shift]),
+        !modifiers.isDisjoint(with: [.command, .control]),
         let item = menuItem(key: characters, modifiers: modifiers)
       {
         try perform(item, named: item.title)
@@ -494,7 +498,7 @@
     private func settle(timeout: Duration) async {
       let deadline = ContinuousClock.now + timeout
       for tab in windows { await tab.browser.settled() }
-      while ContinuousClock.now < deadline, windows.contains(where: { $0.browser.search?.progress.done == false }) {
+      while ContinuousClock.now < deadline, windows.contains(where: { $0.browser.search?.isDone == false }) {
         try? await Task.sleep(for: .milliseconds(50))
       }
       try? await Task.sleep(for: .milliseconds(200))
