@@ -951,6 +951,16 @@
         }
       }
     },
+    "Show Folder Sizes": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher la taille des dossiers"
+          }
+        }
+      }
+    },
     "Show Hidden Files": {
       "localizations": {
         "fr": {

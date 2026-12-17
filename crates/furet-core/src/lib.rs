@@ -1,6 +1,7 @@
 //! Furet's UI-free core: directory listing, sorting, file operations, fuzzy search, Go to Folder,
 //! folder sizes, Furet Pro's license rules and what is remembered between launches. Shared by every platform's UI.
 
+pub mod folder_sizes;
 pub mod fuzzy;
 pub mod jump;
 pub mod license;
@@ -144,6 +145,11 @@ pub fn sort(entries: &mut [Entry], sort: Sort) {
 
 /// The order `sort` puts entries in: lets a caller sort indices instead of moving entries.
 pub fn compare(a: &Entry, b: &Entry, sort: Sort) -> Ordering {
+  compare_sized(a, b, sort, (a.size, b.size))
+}
+
+/// `compare` with the entries' sizes given: a folder's is what it holds, once measured.
+pub fn compare_sized(a: &Entry, b: &Entry, sort: Sort, sizes: (u64, u64)) -> Ordering {
   if sort.dirs_first {
     let dirs = (b.kind == EntryKind::Dir).cmp(&(a.kind == EntryKind::Dir));
     if dirs != Ordering::Equal {
@@ -152,7 +158,7 @@ pub fn compare(a: &Entry, b: &Entry, sort: Sort) -> Ordering {
   }
   let ordering = match sort.key {
     SortKey::Name => Ordering::Equal,
-    SortKey::Size => a.size.cmp(&b.size),
+    SortKey::Size => sizes.0.cmp(&sizes.1),
     SortKey::Modified => a.modified.cmp(&b.modified),
     SortKey::Kind => a.extension.cmp(&b.extension),
   }

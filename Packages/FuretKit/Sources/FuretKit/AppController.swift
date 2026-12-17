@@ -2,7 +2,7 @@ import AppKit
 import FuretCore
 
 /// The app: its browser windows and their tabs, saved as they change and opened again at launch.
-public final class AppController: NSObject, NSApplicationDelegate {
+public final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   let options: LaunchOptions
   let store: Store
   let pro: ProController
@@ -46,6 +46,26 @@ public final class AppController: NSObject, NSApplicationDelegate {
   /// Furet > Furet Pro…
   @objc public func showPro(_ sender: Any?) {
     ProWindowController.show(pro)
+  }
+
+  /// View > Show Folder Sizes. While Pro is locked, turning it on opens the Furet Pro window:
+  /// the sizes show once a trial starts or a license is activated.
+  @objc public func toggleFolderSizes(_ sender: Any?) {
+    let shows = !showsFolderSizes
+    do {
+      try store.setShowsFolderSizes(shows: shows)
+    } catch {
+      log.error("cannot save the folder sizes setting: \(FileOperations.message(error), privacy: .public)")
+    }
+    if shows { _ = pro.unlock(.folderSizes) }
+    NotificationCenter.default.post(name: BrowserController.folderSizesDidChange, object: nil)
+  }
+
+  private var showsFolderSizes: Bool { pro.unlocked && ((try? store.showsFolderSizes()) ?? false) }
+
+  public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(toggleFolderSizes(_:)) { menuItem.state = showsFolderSizes ? .on : .off }
+    return true
   }
 
   public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

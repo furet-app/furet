@@ -64,6 +64,7 @@ public enum MainMenu {
     view.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
     view.addItem(
       item("Show Hidden Files", #selector(BrowserController.toggleHiddenFiles(_:)), ".", [.command, .shift]))
+    view.addItem(item("Show Folder Sizes", #selector(AppController.toggleFolderSizes(_:))))
     view.addItem(.separator())
     let sortBy = NSMenu()
     view.addItem(withTitle: String(localized: "Sort By", bundle: .module), action: nil, keyEquivalent: "").submenu =

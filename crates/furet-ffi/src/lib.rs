@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, jump, license, ops, search, size, store};
+use furet_core::{
+  Entry, EntryKind, ListOptions, Sort, SortDirection, SortKey as CoreSortKey, folder_sizes, jump, license, ops, search,
+  size, store,
+};
 
 uniffi::setup_scaffolding!();
 
@@ -45,6 +48,8 @@ pub struct Row {
   /// 0 in the listed folder, 1 in a folder expanded in it, and so on.
   pub depth: u32,
   pub expanded: bool,
+  /// What a folder holds, once measured (Furet Pro).
+  pub folder_size: Option<u64>,
 }
 
 /// A recursive expansion stops adding folders past this many new rows.
@@ -78,6 +83,8 @@ pub struct Listing {
   /// The listed folder first, then the expanded ones.
   folders: Vec<Folder>,
   rows: Vec<Item>,
+  /// Folder sizes, which the size sort and the rows use.
+  sizes: Option<Arc<FolderSizes>>,
 }
 
 #[uniffi::export]
@@ -87,26 +94,33 @@ impl Listing {
   pub fn open(dir: String, key: SortKey, ascending: bool, show_hidden: bool) -> Result<Arc<Self>, FuretError> {
     let options = ListOptions { show_hidden };
     let entries = furet_core::read_dir(Path::new(&dir), options)?;
-    let root = Folder::sorted(dir.clone().into(), entries, core_sort(key, ascending));
-    Ok(Arc::new(Self::new(dir.into(), options, vec![root])))
+    let root = Folder::sorted(dir.clone().into(), entries, core_sort(key, ascending), None);
+    Ok(Arc::new(Self::new(dir.into(), options, vec![root], None)))
   }
 
   /// Every folder sorted again, from its current order: ties keep their place, like Finder.
   pub fn sorted(&self, key: SortKey, ascending: bool) -> Arc<Listing> {
     let sort = core_sort(key, ascending);
+    let sizes = self.sizes.as_deref();
     let folders = self
       .folders
       .iter()
-      .map(|folder| {
-        let mut order = folder.order.as_ref().clone();
-        order.sort_by(|&a, &b| furet_core::compare(&folder.entries[a as usize], &folder.entries[b as usize], sort));
-        Folder {
-          order: Arc::new(order),
-          ..folder.clone()
-        }
+      .map(|folder| Folder {
+        order: Arc::new(order(&folder.entries, folder.order.as_ref().clone(), sort, sizes)),
+        ..folder.clone()
       })
       .collect();
-    Arc::new(Self::new(self.dir.clone(), self.options, folders))
+    Arc::new(Self::new(self.dir.clone(), self.options, folders, self.sizes.clone()))
+  }
+
+  /// The same rows with folder sizes, or without; sorted again when the sort is by size.
+  pub fn with_sizes(&self, sizes: Option<Arc<FolderSizes>>, key: SortKey, ascending: bool) -> Arc<Listing> {
+    let listing = Self::new(self.dir.clone(), self.options, self.folders.clone(), sizes);
+    if key == SortKey::Size {
+      listing.sorted(key, ascending)
+    } else {
+      Arc::new(listing)
+    }
   }
 
   /// Shows the content of the folders at `paths` under their rows, sorted by `key`; a
@@ -135,7 +149,7 @@ impl Listing {
             break;
           }
           budget = budget.saturating_sub(entries.len());
-          folders.push(Folder::sorted(path.clone(), entries, sort));
+          folders.push(Folder::sorted(path.clone(), entries, sort, self.sizes.as_deref()));
           known.insert(path, folders.len() - 1);
           folders.len() - 1
         }
@@ -149,7 +163,7 @@ impl Listing {
         queue.extend(children);
       }
     }
-    Arc::new(Self::new(self.dir.clone(), self.options, folders))
+    Arc::new(Self::new(self.dir.clone(), self.options, folders, self.sizes.clone()))
   }
 
   /// Hides the content of the folders at `paths`, and of every folder expanded in them.
@@ -162,7 +176,7 @@ impl Listing {
       .filter(|(i, folder)| *i == 0 || !paths.iter().any(|path| folder.path.starts_with(path)))
       .map(|(_, folder)| folder.clone())
       .collect();
-    Arc::new(Self::new(self.dir.clone(), self.options, folders))
+    Arc::new(Self::new(self.dir.clone(), self.options, folders, self.sizes.clone()))
   }
 
   /// The folders expanded, to expand again after a reload.
@@ -190,7 +204,12 @@ impl Listing {
 
   pub fn row(&self, index: u64) -> Option<Row> {
     let item = *self.rows.get(index as usize)?;
-    Some(row(self.entry(item), item.depth, item.expanded))
+    let entry = self.entry(item);
+    let mut row = row(entry, item.depth, item.expanded);
+    if entry.kind == EntryKind::Dir {
+      row.folder_size = self.sizes.as_ref().and_then(|sizes| sizes.0.size(&entry.path));
+    }
+    Some(row)
   }
 
   pub fn paths(&self, indices: Vec<u64>) -> Vec<String> {
@@ -223,9 +242,8 @@ impl Listing {
 }
 
 impl Folder {
-  fn sorted(path: PathBuf, entries: Vec<Entry>, sort: Sort) -> Self {
-    let mut order: Vec<u32> = (0..entries.len() as u32).collect();
-    order.sort_by(|&a, &b| furet_core::compare(&entries[a as usize], &entries[b as usize], sort));
+  fn sorted(path: PathBuf, entries: Vec<Entry>, sort: Sort, sizes: Option<&FolderSizes>) -> Self {
+    let order = order(&entries, (0..entries.len() as u32).collect(), sort, sizes);
     Self {
       path,
       entries: Arc::new(entries),
@@ -234,8 +252,30 @@ impl Folder {
   }
 }
 
+/// `order` sorted again by `sort`; by size, folders count what they hold when it is known.
+fn order(entries: &[Entry], mut order: Vec<u32>, sort: Sort, sizes: Option<&FolderSizes>) -> Vec<u32> {
+  match sizes {
+    Some(sizes) if sort.key == CoreSortKey::Size => {
+      let measured = sizes.0.sizes(entries.iter().map(|e| &e.path));
+      let size = |i: u32| {
+        let e = &entries[i as usize];
+        if e.kind == EntryKind::Dir {
+          measured[i as usize].unwrap_or(0)
+        } else {
+          e.size
+        }
+      };
+      order.sort_by(|&a, &b| {
+        furet_core::compare_sized(&entries[a as usize], &entries[b as usize], sort, (size(a), size(b)))
+      });
+    }
+    _ => order.sort_by(|&a, &b| furet_core::compare(&entries[a as usize], &entries[b as usize], sort)),
+  }
+  order
+}
+
 impl Listing {
-  fn new(dir: PathBuf, options: ListOptions, folders: Vec<Folder>) -> Self {
+  fn new(dir: PathBuf, options: ListOptions, folders: Vec<Folder>, sizes: Option<Arc<FolderSizes>>) -> Self {
     let index: HashMap<&Path, usize> = folders.iter().enumerate().map(|(i, f)| (f.path.as_path(), i)).collect();
     let mut rows = Vec::with_capacity(folders.iter().map(|f| f.entries.len()).sum());
     if index.len() > 1 {
@@ -254,6 +294,7 @@ impl Listing {
       options,
       folders,
       rows,
+      sizes,
     }
   }
 
@@ -294,7 +335,7 @@ impl Listing {
       entries: Arc::new(entries),
       order: Arc::new(order),
     };
-    Self::new(dir, ListOptions::default(), vec![root])
+    Self::new(dir, ListOptions::default(), vec![root], None)
   }
 
   fn entry(&self, item: Item) -> &Entry {
@@ -303,6 +344,42 @@ impl Listing {
 
   fn iter(&self) -> impl Iterator<Item = &Entry> {
     self.rows.iter().map(|&item| self.entry(item))
+  }
+}
+
+/// The sizes of the folders a listing shows, measured in the background (Furet Pro).
+#[derive(uniffi::Object, Default)]
+pub struct FolderSizes(folder_sizes::FolderSizes);
+
+#[uniffi::export]
+impl FolderSizes {
+  #[uniffi::constructor]
+  pub fn new() -> Arc<Self> {
+    Arc::new(Self::default())
+  }
+
+  /// Measures the folders `listing` shows that are not known yet.
+  pub fn show(&self, listing: Arc<Listing>) {
+    let folders = listing
+      .iter()
+      .filter(|e| e.kind == EntryKind::Dir)
+      .map(|e| e.path.clone())
+      .collect();
+    self.0.show(&listing.dir, folders);
+  }
+
+  /// Folders changed on disk, as FSEvents reports them.
+  pub fn changed(&self, paths: Vec<String>) {
+    self.0.changed(&self::paths(paths));
+  }
+
+  /// How many folders were measured since the last call.
+  pub fn take_measured(&self) -> u64 {
+    self.0.take_measured() as u64
+  }
+
+  pub fn is_busy(&self) -> bool {
+    self.0.is_busy()
   }
 }
 
@@ -504,6 +581,14 @@ impl Store {
 
   pub fn set_default_sort(&self, sort: FolderSort) -> Result<(), FuretError> {
     Ok(self.lock().set_default_sort(core_sort(sort.key, sort.ascending))?)
+  }
+
+  pub fn shows_folder_sizes(&self) -> Result<bool, FuretError> {
+    Ok(self.lock().shows_folder_sizes()?)
+  }
+
+  pub fn set_shows_folder_sizes(&self, shows: bool) -> Result<(), FuretError> {
+    Ok(self.lock().set_shows_folder_sizes(shows)?)
   }
 
   /// A folder opened: Go to Folder ranks it by frecency.
@@ -753,6 +838,7 @@ fn row(e: &Entry, depth: u32, expanded: bool) -> Row {
       EntryKind::Symlink => Kind::Symlink,
     },
     size: e.size,
+    folder_size: None,
     modified: e
       .modified
       .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
@@ -876,6 +962,28 @@ mod tests {
     let reopened = Listing::open(root, SortKey::Name, true, false).unwrap();
     let again = reopened.expanded(all.expanded_paths(), false, SortKey::Name, true);
     assert_eq!(tree(&again), tree(&all));
+  }
+
+  #[test]
+  fn sorts_folders_by_what_they_hold_once_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    for (folder, bytes) in [("small", 1), ("big", 50), ("middle", 10)] {
+      fs::create_dir(dir.path().join(folder)).unwrap();
+      fs::write(dir.path().join(folder).join("file"), "x".repeat(bytes)).unwrap();
+    }
+    fs::write(dir.path().join("file.txt"), "x".repeat(20)).unwrap();
+    let listing = Listing::open(string(dir.path()), SortKey::Name, true, false).unwrap();
+    let sizes = FolderSizes::new();
+    sizes.show(listing.clone());
+    while sizes.is_busy() {
+      std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let sized = listing.with_sizes(Some(sizes), SortKey::Size, false);
+    assert_eq!(names(&sized), ["big", "middle", "small", "file.txt"]);
+    assert_eq!(sized.row(0).unwrap().folder_size, Some(50));
+    assert_eq!(sized.row(3).unwrap().folder_size, None);
+    let plain = sized.with_sizes(None, SortKey::Size, false);
+    assert_eq!(plain.row(0).unwrap().folder_size, None);
   }
 
   #[test]

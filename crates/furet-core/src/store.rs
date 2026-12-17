@@ -119,6 +119,26 @@ impl Store {
     Ok(stored.and_then(|value| decode(&value)).unwrap_or_default())
   }
 
+  /// Whether the list shows what each folder holds (Furet Pro).
+  pub fn shows_folder_sizes(&self) -> Result<bool, Error> {
+    let stored: Option<String> = self
+      .conn
+      .query_row("SELECT value FROM setting WHERE name = 'folder_sizes'", [], |row| {
+        row.get(0)
+      })
+      .optional()?;
+    Ok(stored.as_deref() == Some("1"))
+  }
+
+  pub fn set_shows_folder_sizes(&self, shows: bool) -> Result<(), Error> {
+    self.conn.execute(
+      "INSERT INTO setting (name, value) VALUES ('folder_sizes', ?1)
+       ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+      [if shows { "1" } else { "0" }],
+    )?;
+    Ok(())
+  }
+
   /// Folders that stored this same sort now follow the default.
   pub fn set_default_sort(&self, sort: Sort) -> Result<(), Error> {
     let (key, ascending) = columns(sort);
@@ -361,6 +381,16 @@ mod tests {
       store.record_use(&format!("2027-01-{day:02}")).unwrap();
     }
     assert_eq!(store.trial_days().unwrap(), TRIAL_DAYS + 1);
+  }
+
+  #[test]
+  fn remembers_whether_folder_sizes_show() {
+    let store = Store::in_memory().unwrap();
+    assert!(!store.shows_folder_sizes().unwrap());
+    store.set_shows_folder_sizes(true).unwrap();
+    assert!(store.shows_folder_sizes().unwrap());
+    store.set_shows_folder_sizes(false).unwrap();
+    assert!(!store.shows_folder_sizes().unwrap());
   }
 
   #[test]

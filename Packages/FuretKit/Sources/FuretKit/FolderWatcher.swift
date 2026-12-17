@@ -14,6 +14,8 @@ final class FolderWatcher {
   let path: String
   /// Folders under `path` whose content matters too: the ones expanded in the list.
   var inside: Set<String> = []
+  /// Every folder changed under `path`, however deep: folder sizes follow them.
+  var changes: (([String]) -> Void)?
   private let handler: (Change) -> Void
   // Only touched in init and deinit, both on the main thread.
   nonisolated(unsafe) private var stream: FSEventStreamRef?
@@ -60,14 +62,17 @@ final class FolderWatcher {
 
   private func received(paths: [String], flags: [FSEventStreamEventFlags]) {
     var change: Change?
+    var changed: [String] = []
     for (path, flag) in zip(paths, flags) {
       if flag & UInt32(kFSEventStreamEventFlagRootChanged) != 0 {
         change = .folder
         break
       }
-      let changed = (path as NSString).standardizingPath
-      if changed == self.path || inside.contains(changed) { change = .content }
+      let folder = (path as NSString).standardizingPath
+      changed.append(folder)
+      if folder == self.path || inside.contains(folder) { change = .content }
     }
+    if !changed.isEmpty { changes?(changed) }
     if let change { handler(change) }
   }
 }

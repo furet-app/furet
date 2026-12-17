@@ -123,7 +123,8 @@
         return (0..<count).compactMap { index in
           browser.row(index).map { row in
             let indent = String(repeating: "  ", count: Int(row.depth))
-            return (selected.contains(index) ? "* " : "  ") + indent + row.name + (row.expanded ? "/" : "")
+            let size = row.kind == .dir && browser.sizes != nil ? "  " + browser.sizeText(row) : ""
+            return (selected.contains(index) ? "* " : "  ") + indent + row.name + (row.expanded ? "/" : "") + size
           }
         }.joined(separator: "\n")
       case "go":

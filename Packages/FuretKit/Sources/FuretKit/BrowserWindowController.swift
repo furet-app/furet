@@ -20,7 +20,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   init(app: AppController, directory: String, launchTasks: Bool = false) {
     self.app = app
     initialDirectory = directory
-    browser = BrowserController(options: app.options, store: app.store)
+    browser = BrowserController(options: app.options, store: app.store, pro: app.pro)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

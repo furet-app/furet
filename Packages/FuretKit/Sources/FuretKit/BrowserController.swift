@@ -77,6 +77,10 @@ final class BrowserController: NSViewController {
   private var reloadDeferred = false
   let options: LaunchOptions
   let store: Store
+  let pro: ProController?
+  /// Folder sizes, measured while Furet Pro's setting is on.
+  var sizes: FolderSizes?
+  var sizesPoll: Task<Void, Never>?
   /// Set while the header shows a folder's sort, which must not sort it again.
   var showingSort = false
   /// The search under the shown folder, while the search field is in use.
@@ -100,10 +104,15 @@ final class BrowserController: NSViewController {
   /// Go to Folder, while it shows.
   var goToFolderPanel: GoToFolderController?
 
-  init(options: LaunchOptions, store: Store) {
+  init(options: LaunchOptions, store: Store, pro: ProController? = nil) {
     self.options = options
     self.store = store
+    self.pro = pro
     super.init(nibName: nil, bundle: nil)
+    if measuresFolders { sizes = FolderSizes() }
+    for name in [ProController.didChange, Self.folderSizesDidChange] {
+      NotificationCenter.default.addObserver(self, selector: #selector(updateFolderSizes), name: name, object: nil)
+    }
   }
 
   @available(*, unavailable)
@@ -241,12 +250,13 @@ final class BrowserController: NSViewController {
   func load(_ dir: String, select: String? = nil) async -> Bool {
     let dir = (dir as NSString).standardizingPath
     let previous = listing?.dir()
-    let (store, showHidden) = (store, self.showHidden)
+    let (store, showHidden, sizes) = (store, self.showHidden, self.sizes)
     let started = ContinuousClock.now
     let result = await Task.detached {
       Result {
         let sort = (try? store.folderSort(dir: dir)) ?? FolderSort(key: .name, ascending: true)
         let listing = try Listing.open(dir: dir, key: sort.key, ascending: sort.ascending, showHidden: showHidden)
+          .withSizes(sizes: sizes, key: sort.key, ascending: sort.ascending)
         return (listing, sort, Self.availableCapacity(dir))
       }
     }.value
@@ -317,6 +327,7 @@ final class BrowserController: NSViewController {
     table.scrollRowToVisible(0)
     updateStatus()
     refreshPreview()
+    measureShownFolders()
   }
 
   func watch(_ dir: String) {
@@ -327,6 +338,7 @@ final class BrowserController: NSViewController {
       case .folder: self?.folderVanishedOrMoved()
       }
     }
+    watcher?.changes = { [weak self] paths in self?.foldersChanged(paths) }
   }
 
   /// The shown folder was moved or deleted: fall back to its nearest existing ancestor.
@@ -359,13 +371,13 @@ final class BrowserController: NSViewController {
   /// Sorts off the main thread and keeps the selection, like Finder. The last request wins.
   /// Returns the core sort time and the total.
   @discardableResult
-  func resort(_ key: SortKey, ascending: Bool) async -> (core: Duration, total: Duration) {
+  func resort(_ key: SortKey, ascending: Bool, remembering: Bool = true) async -> (core: Duration, total: Duration) {
     guard let current = listing else { return (.zero, .zero) }
     sortKey = key
     self.ascending = ascending
     if search?.showsResults == true {
       search?.sort = FolderSort(key: key, ascending: ascending)
-    } else {
+    } else if remembering {
       remember(FolderSort(key: key, ascending: ascending), for: current.dir())
     }
     sortGeneration += 1
@@ -437,10 +449,11 @@ final class BrowserController: NSViewController {
     }
     guard let current = listing else { return }
     let dir = current.dir()
-    let (key, ascending, showHidden) = (sortKey, self.ascending, self.showHidden)
+    let (key, ascending, showHidden, sizes) = (sortKey, self.ascending, self.showHidden, self.sizes)
     let expanded = current.expandedPaths()
     let result = await Task.detached {
       let fresh = try? Listing.open(dir: dir, key: key, ascending: ascending, showHidden: showHidden)
+        .withSizes(sizes: sizes, key: key, ascending: ascending)
       let shown =
         expanded.isEmpty ? fresh : fresh?.expanded(paths: expanded, recursive: false, key: key, ascending: ascending)
       return (shown, Self.availableCapacity(dir))
@@ -480,10 +493,12 @@ final class BrowserController: NSViewController {
     table.selectRowIndexes(IndexSet(indices), byExtendingSelection: false)
     updateStatus()
     refreshPreview()
+    measureShownFolders()
   }
 
   /// Refills the row views AppKit holds, visible and prepared ones.
-  private func refillRealizedRows() {
+  func refillRealizedRows() {
+    rowCache.removeAll()
     table.enumerateAvailableRowViews { rowView, index in
       guard let entry = row(index) else { return }
       for (i, column) in Column.allCases.enumerated() {
@@ -508,7 +523,7 @@ final class BrowserController: NSViewController {
         if cell?.objectValue as? String == entry.path { cell?.imageView?.image = image }
       }
     case .size:
-      cell.textField?.stringValue = entry.kind == .dir ? "--" : Format.size(entry.size)
+      cell.textField?.stringValue = sizeText(entry)
     case .modified:
       cell.textField?.stringValue = entry.modified.map(Format.date) ?? ""
     case .kind:

@@ -126,7 +126,8 @@ struct ProTests {
 
   @Test func withoutPolarSettingsNothingIsSent() async throws {
     let requests = Requests()
-    let pro = ProController(store: try Store.inMemory(), polar: .sandbox, released: nil)
+    let unset = Polar(api: polar.api, organization: "", benefit: "", checkout: nil)
+    let pro = ProController(store: try Store.inMemory(), polar: unset, released: nil)
     pro.send = { request in
       requests.paths.append(request.url?.path() ?? "")
       throw URLError(.badURL)

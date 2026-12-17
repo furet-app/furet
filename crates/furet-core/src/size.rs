@@ -124,13 +124,13 @@ fn allocated(metadata: &fs::Metadata) -> u64 {
 }
 
 #[cfg(unix)]
-fn device(metadata: &fs::Metadata) -> u64 {
+pub(crate) fn device(metadata: &fs::Metadata) -> u64 {
   use std::os::unix::fs::MetadataExt;
   metadata.dev()
 }
 
 #[cfg(not(unix))]
-fn device(_: &fs::Metadata) -> u64 {
+pub(crate) fn device(_: &fs::Metadata) -> u64 {
   0
 }
 
