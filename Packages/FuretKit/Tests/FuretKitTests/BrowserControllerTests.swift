@@ -153,6 +153,16 @@ struct SearchTests {
     (0..<browser.table.numberOfRows).compactMap { browser.row($0)?.name }
   }
 
+  /// Waits until the search stops following its walk and the files it reads, then shows its
+  /// results: a refresh of that follow-up could otherwise land after the test's own.
+  private func settle(_ browser: BrowserController) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while browser.search?.poll != nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    await browser.refreshResults()
+  }
+
   /// Types `query` once the walk is over, so results don't depend on its timing.
   private func search(_ browser: BrowserController, _ query: String) async {
     await browser.setSearchQuery(String(query.prefix(1)))
@@ -223,7 +233,7 @@ struct SearchTests {
 
     await search(browser, "MILK")
     try #require(browser.search?.contents).wait()
-    await browser.refreshResults()
+    try await settle(browser)
 
     #expect(names(browser) == ["todo.md"])
     #expect(browser.statusLabel.stringValue.contains("“MILK”"))

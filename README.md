@@ -6,13 +6,13 @@ A Rust core (`crates/furet-core`) under a native UI per platform: Swift/AppKit o
 
 ## Development
 
-Needs Xcode, Rust (`rustup target add x86_64-apple-darwin` for universal Release builds) and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Needs Xcode, Rust (`rustup target add x86_64-apple-darwin` for universal Release builds), [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [just](https://github.com/casey/just).
 
 ```sh
-cargo test --workspace     # Rust core
-scripts/build-core.sh      # Rust static library + Swift bindings, once after cloning
-xcodegen generate          # Furet.xcodeproj from project.yml
+just project               # Rust static library + Swift bindings, then Furet.xcodeproj: once after cloning
 open Furet.xcodeproj       # the Furet scheme rebuilds the core before each build
+just check                 # what CI runs: Rust and Swift lint and tests, the app's build
+just                       # every recipe
 ```
 
 ## Releases

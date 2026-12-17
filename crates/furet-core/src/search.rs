@@ -536,7 +536,12 @@ mod tests {
   fn skips_hidden_items_and_package_contents() {
     let dir = tree(&[".git/config", "Furet.app/Contents/Info.plist", "config.yml"]);
     assert_eq!(search(&dir, "config"), ["config.yml"]);
-    assert_eq!(search(&dir, "furet"), ["Furet.app"]);
+    // Packages are a macOS notion: elsewhere, a .app is searched into like any folder.
+    if cfg!(target_os = "macos") {
+      assert_eq!(search(&dir, "furet"), ["Furet.app"]);
+    } else {
+      assert_eq!(search(&dir, "furet").len(), 3);
+    }
     let hidden = Search::start(dir.path(), Options { show_hidden: true }).unwrap();
     hidden.wait();
     assert_eq!(hidden.matches("config", 10).total, 2);

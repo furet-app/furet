@@ -47,22 +47,20 @@ Bench and snapshot runs use an in-memory store, so they never change what is rem
 
 ## Commands
 
+`just` lists the recipes (`Justfile`); CI (`.github/workflows/ci.yml`) runs `just rust` on Linux, and `just rust`, `just swift` and `just build` on macOS. Run `just check` before handing a change over.
+
 ```bash
-cargo test --workspace && cargo clippy --workspace --all-targets
-scripts/build-core.sh
-xcodegen generate
-xcodebuild -project Furet.xcodeproj -scheme Furet -destination 'platform=macOS' \
-  -derivedDataPath build/DerivedData -allowProvisioningUpdates build | xcbeautify
-xcodebuild -project Furet.xcodeproj -scheme Furet -destination 'platform=macOS' \
-  -derivedDataPath build/DerivedData test | xcbeautify    # package tests through the scheme
-swift test --package-path Packages/FuretKit               # same tests, no Xcode project
-xcodebuild -project Furet.xcodeproj -scheme FuretUITests -destination 'platform=macOS' \
-  -derivedDataPath build/DerivedData test | xcbeautify    # UI tests, real clicks
-scripts/run.sh FURET_STATE=memory && scripts/furet state  # the Debug app, driven from the shell
-swift format format --in-place --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
-swift format lint --strict --recursive --parallel Apps Packages/FuretKit/Sources/FuretKit Packages/FuretKit/Tests
+just check                         # what CI runs: Rust fmt, clippy, tests; Swift lint and tests; the app
+just fmt                           # rustfmt and swift format, in place
+just core && just project          # bindings, then Furet.xcodeproj: once after cloning
+just build [-configuration Release] [-allowProvisioningUpdates]
+just test                          # FuretKit's tests through the Furet scheme (`just swift` runs them without Xcode)
+just ui-test                       # UI tests, real clicks
+just run FURET_STATE=memory && scripts/furet state  # the Debug app, driven from the shell
+just bench <dir>                   # Release build, FURET_BENCH=1 on <dir>
+just release [--publish]           # signed, notarized DMG and appcast
 cargo run --release -p furet-core --example bench_list -- <dir>          # listing and sort timings
 cargo run --release -p furet-core --example bench_search -- <dir> [query,query...] [--contents]  # walk and query timings, top results
-FURET_DIR=<dir> FURET_BENCH=1 build/DerivedData/Build/Products/Release/Furet.app/Contents/MacOS/Furet  # after a -configuration Release build
-scripts/release.sh [--publish]                                           # signed, notarized DMG and appcast
 ```
+
+The Rust tests also run on Linux, where there are no packages (`.app` and the like are plain folders): keep macOS-only expectations behind `cfg!(target_os = "macos")`.

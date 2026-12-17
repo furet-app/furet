@@ -1098,21 +1098,16 @@ mod tests {
     let (dir, listing) = listing();
     let root = dir.path().to_string_lossy().into_owned();
     fs::create_dir_all(dir.path().join("zdir/inner/deeper")).unwrap();
-    fs::create_dir_all(dir.path().join("zdir/Tool.app/Contents")).unwrap();
+    let mut expected = vec!["zdir/", "  inner/", "    deeper/"];
+    // A package, which only macOS has, is not expanded.
+    if cfg!(target_os = "macos") {
+      fs::create_dir_all(dir.path().join("zdir/Tool.app/Contents")).unwrap();
+      expected.push("  Tool.app");
+    }
+    expected.extend(["A9.md", "a10.md", "b.txt"]);
 
     let all = listing.expanded(vec![format!("{root}/zdir")], true, SortKey::Name, true);
-    assert_eq!(
-      tree(&all),
-      [
-        "zdir/",
-        "  inner/",
-        "    deeper/",
-        "  Tool.app",
-        "A9.md",
-        "a10.md",
-        "b.txt"
-      ]
-    );
+    assert_eq!(tree(&all), expected);
 
     let reopened = Listing::open(root, SortKey::Name, true, false).unwrap();
     let again = reopened.expanded(all.expanded_paths(), false, SortKey::Name, true);

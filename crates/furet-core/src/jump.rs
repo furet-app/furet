@@ -223,12 +223,21 @@ mod tests {
     );
   }
 
+  /// The folders of `tree` that are not packages, which only macOS has.
+  fn folders() -> Vec<&'static str> {
+    let mut folders = vec!["Documents", "Downloads", "music"];
+    if !cfg!(target_os = "macos") {
+      folders.push("Safari.app");
+    }
+    folders
+  }
+
   #[test]
   fn a_folder_typed_with_a_slash_lists_its_folders() {
     let dir = tree();
     assert_eq!(
       names(complete(&format!("{}/", dir.path().to_string_lossy()), Path::new("/")).unwrap()),
-      ["Documents", "Downloads", "music"]
+      folders()
     );
   }
 
@@ -236,7 +245,7 @@ mod tests {
   fn expands_home_and_ignores_words() {
     let dir = tree();
     assert_eq!(names(complete("~/mu", dir.path()).unwrap()), ["music"]);
-    assert_eq!(complete("~", dir.path()).unwrap().len(), 3);
+    assert_eq!(complete("~", dir.path()).unwrap().len(), folders().len());
     assert!(complete("music", dir.path()).is_none());
   }
 }

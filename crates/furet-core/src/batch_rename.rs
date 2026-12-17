@@ -196,22 +196,19 @@ mod tests {
 
   #[test]
   fn names_by_replacing_adding_or_numbering() {
-    let (_dir, paths) = folder(&["IMG_1.jpg", "IMG_2.jpg", "notes.v2/", "Tool.app/"]);
+    let (_dir, paths) = folder(&["IMG_1.jpg", "IMG_2.jpg", "notes.v2/"]);
     let replace = Rule::Replace {
       find: "IMG_".into(),
       with: "Trip ".into(),
     };
-    assert_eq!(
-      new_names(&paths, &replace),
-      ["Trip 1.jpg", "Trip 2.jpg", "notes.v2", "Tool.app"]
-    );
+    assert_eq!(new_names(&paths, &replace), ["Trip 1.jpg", "Trip 2.jpg", "notes.v2"]);
     let add = Rule::Add {
       text: " old".into(),
       before: false,
     };
     assert_eq!(
       new_names(&paths, &add),
-      ["IMG_1 old.jpg", "IMG_2 old.jpg", "notes.v2 old", "Tool old.app"]
+      ["IMG_1 old.jpg", "IMG_2 old.jpg", "notes.v2 old"]
     );
     let format = Rule::Format {
       name: "Photo ".into(),
@@ -219,10 +216,7 @@ mod tests {
       pad: true,
       before: false,
     };
-    assert_eq!(
-      new_names(&paths, &format),
-      ["Photo 09.jpg", "Photo 10.jpg", "Photo 11", "Photo 12.app"]
-    );
+    assert_eq!(new_names(&paths, &format), ["Photo 09.jpg", "Photo 10.jpg", "Photo 11"]);
     let before = Rule::Format {
       name: " shot".into(),
       start: 1,
@@ -230,6 +224,25 @@ mod tests {
       before: true,
     };
     assert_eq!(new_names(&paths[..2], &before), ["1 shot.jpg", "2 shot.jpg"]);
+  }
+
+  /// Packages are a macOS notion: elsewhere, a .app is a folder like any other.
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn packages_keep_their_extension() {
+    let (_dir, paths) = folder(&["Tool.app/"]);
+    let add = Rule::Add {
+      text: " old".into(),
+      before: false,
+    };
+    assert_eq!(new_names(&paths, &add), ["Tool old.app"]);
+    let format = Rule::Format {
+      name: "Photo ".into(),
+      start: 1,
+      pad: false,
+      before: false,
+    };
+    assert_eq!(new_names(&paths, &format), ["Photo 1.app"]);
   }
 
   #[test]

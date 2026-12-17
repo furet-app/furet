@@ -123,7 +123,10 @@ impl Contents {
       hits.truncate(limit);
     }
     hits.sort_unstable_by(order);
-    let paths = hits.iter().map(|&i| self.scan.root.join(&*found[i as usize].path)).collect();
+    let paths = hits
+      .iter()
+      .map(|&i| self.scan.root.join(&*found[i as usize].path))
+      .collect();
     Matches { paths, total }
   }
 
@@ -219,7 +222,9 @@ impl Needle {
   fn find(&self, haystack: &[u8]) -> bool {
     match self {
       Self::Ascii(needle) => find_ascii(haystack, needle),
-      Self::Unicode(needle) => String::from_utf8_lossy(haystack).to_lowercase().contains(needle.as_str()),
+      Self::Unicode(needle) => String::from_utf8_lossy(haystack)
+        .to_lowercase()
+        .contains(needle.as_str()),
     }
   }
 }
@@ -365,7 +370,14 @@ mod tests {
     assert_eq!(paths, ["a.txt", "b.txt"]);
     let (narrowed, paths) = find(&search, "furet st", Some(&previous));
     assert_eq!(paths, ["a.txt"]);
-    assert_eq!(narrowed.progress(), Progress { read: 2, matched: 1, done: true });
+    assert_eq!(
+      narrowed.progress(),
+      Progress {
+        read: 2,
+        matched: 1,
+        done: true
+      }
+    );
     let (fresh, _) = find(&search, "other", Some(&previous));
     assert_eq!(fresh.progress().read, 3);
   }
