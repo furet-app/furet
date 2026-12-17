@@ -1,0 +1,61 @@
+---
+import '@fontsource-variable/schibsted-grotesk'
+import '../styles/global.css'
+
+interface Props {
+  /** The page's own title; the home page has none. */
+  title?: string
+  description?: string
+  robots?: string
+}
+
+const site = Astro.site ?? new URL('https://furet.app')
+const {
+  title,
+  description = 'Furet is a fast file manager for macOS. Search the folder you are in as you type, and keep one sort per folder.',
+  robots = 'index,follow',
+} = Astro.props
+
+const pageTitle = title ? `${title} - Furet` : 'Furet - A file manager for macOS that finds files as you type'
+const canonical = new URL(Astro.url.pathname, site).toString()
+const image = new URL('/og.png', site).toString()
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  'name': 'Furet',
+  'url': site.toString(),
+  'applicationCategory': 'UtilitiesApplication',
+  'operatingSystem': 'macOS 15 or later',
+  'offers': { '@type': 'Offer', 'price': '0', 'priceCurrency': 'USD' },
+}
+---
+
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content={robots} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="sitemap" href="/sitemap.xml" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta property="og:site_name" content="Furet" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData)} />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

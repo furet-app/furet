@@ -54,6 +54,10 @@ run *args:
 bench dir: (build "-configuration" "Release")
     FURET_DIR="{{ dir }}" FURET_BENCH=1 build/DerivedData/Build/Products/Release/Furet.app/Contents/MacOS/Furet
 
+# furet.app: typecheck and build what CI builds (website/dist).
+website:
+    cd website && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build
+
 # Signed, notarized DMG and appcast; --publish creates the GitHub release.
 release *args:
     scripts/release.sh {{ args }}

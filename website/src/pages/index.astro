@@ -1,0 +1,167 @@
+---
+import Demo from '../components/Demo.astro'
+import Footer from '../components/Footer.astro'
+import Header from '../components/Header.astro'
+import { Image } from 'astro:assets'
+import batchRename from '../assets/screens/batch-rename.png'
+import twoPanes from '../assets/screens/two-panes.png'
+import Layout from '../layouts/Layout.astro'
+import { documents } from '../lib/demo-tree'
+import { download } from '../lib/releases'
+import { pro } from '../lib/site'
+
+const { url, version } = await download()
+const files = documents().filter(item => item.kind !== 'Folder').length
+
+const features = [
+  {
+    title: 'Search starts where you are',
+    text: 'Spotlight searches the whole Mac. Furet searches the folder in front of you and every folder under it, puts names that match before paths that do, and takes words in any order: “acme inv 26” finds the 2026 invoices in the Acme folder.',
+  },
+  {
+    title: 'One sort per folder',
+    text: 'Sort Downloads by date and your projects by name. Furet keeps the sort of each folder, in every view, window and tab, and uses your default for the folders you never sorted.',
+  },
+  {
+    title: 'Folders open in the list',
+    text: 'The arrow next to a folder shows what it holds without leaving the folder you are in. Try it on the folders above.',
+  },
+  {
+    title: 'Go to Folder learns where you go',
+    text: 'Press ⇧⌘G and type part of a folder’s name. The folders you open most come first.',
+  },
+]
+
+const proFeatures = [
+  { title: 'Folder sizes', text: 'See how much each folder holds right in the list, and sort by it.' },
+  { title: 'Two panes', text: 'Two folders side by side in one window. Tab goes from one to the other, F5 and F6 copy or move across.' },
+  { title: 'Batch rename', text: 'Rename many items at once: replace text, add some, or number them, with every new name shown first.' },
+  { title: 'Search in contents', text: 'Find files by the text inside them, in a folder and everything under it, as you type.' },
+]
+
+const questions = [
+  {
+    q: 'Why isn’t Furet on the Mac App Store?',
+    a: 'Apps from the App Store run in a sandbox that only sees the folders you hand them. A file manager has to see all of them, so Furet is downloaded from here and updates itself.',
+  },
+  {
+    q: 'Does Furet send anything about my files?',
+    a: 'No. There is no account and no analytics. Furet asks GitHub whether a new version is out, and asks Polar, who sells Furet Pro, to activate and check a license key.',
+  },
+  {
+    q: 'Can I read the code?',
+    a: 'Yes, it is on GitHub under the Functional Source License: you can read it, build it and change it for your own use, and each release becomes MIT two years after it ships.',
+  },
+  {
+    q: 'What about Linux and Windows?',
+    a: 'They come after macOS. Search, sorting and file operations live in a Rust core that every version of Furet will share; only the interface is written for each system.',
+  },
+]
+---
+
+<Layout>
+  <Header />
+  <main>
+    <section class="mx-auto grid max-w-6xl gap-x-16 gap-y-7 px-6 pt-10 sm:pt-16 lg:grid-cols-[1.15fr_1fr] lg:items-end">
+      <h1 class="text-[2.75rem] leading-[1.02] sm:text-3xl">
+        Type a few letters.<br class="max-sm:hidden" /> Furet finds the file.
+      </h1>
+      <div>
+      <p class="max-w-[34rem] text-lg text-muted">
+        A file manager for macOS that searches the folder you are in, and every folder under it, as you type. Each folder also keeps its own sort.
+      </p>
+      <div class="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <a href={url} class="button">
+          <svg viewBox="0 0 17 20" width="15" height="18" aria-hidden="true" fill="currentColor"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.6 1.3-.1 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.3 3-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1M11.5 3c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4" /></svg>
+          Download for macOS
+        </a>
+        <p class="text-sm text-muted">
+          Free, for macOS 15 or later.{version && ` Version ${version}.`}
+        </p>
+      </div>
+      </div>
+    </section>
+
+    <section class="relative mt-12 px-3 sm:mt-14 sm:px-6" aria-label="Try Furet's search">
+      <div class="absolute inset-x-0 bottom-0 top-1/3 -z-10 bg-paper"></div>
+      <div class="mx-auto max-w-6xl pb-16">
+        <Demo>
+          A made-up Documents folder of {files.toLocaleString('en-US')} files: type in its search field, or open a folder.
+          On a real disk, Furet answers each keystroke in under 20 ms across 400,000 files.
+        </Demo>
+      </div>
+    </section>
+
+    <section class="mx-auto max-w-6xl px-6 py-24">
+      <div class="grid gap-x-16 gap-y-14 md:grid-cols-2">
+        {features.map(({ title, text }) => (
+          <div class="max-w-[34rem]">
+            <h2 class="text-xl">{title}</h2>
+            <p class="mt-3 text-muted">{text}</p>
+          </div>
+        ))}
+      </div>
+      <p class="mt-16 max-w-[42rem] border-t border-stone pt-8 text-muted">
+        And what you expect from your Mac: tabs, Quick Look with the space bar, Get Info, drag and drop, Compress, Share, Eject, and undo for file operations.
+      </p>
+    </section>
+
+    <section id="pro" class="scroll-mt-6 bg-paper">
+      <div class="mx-auto max-w-6xl px-6 py-24">
+        <div class="grid gap-12 lg:grid-cols-[1fr_1.4fr]">
+          <div>
+            <h2 class="text-2xl">Furet Pro</h2>
+            <p class="mt-4 text-xl">{pro.price}, once.</p>
+            <ul class="mt-8 space-y-4 text-muted">
+              <li>Try every Pro feature free for {pro.trialDays} days of use: days you don’t open Furet don’t count. No account, no card.</li>
+              <li>One payment buys a year of updates. Pro keeps working, for good, in every version released during that year.</li>
+              <li>Use it on up to {pro.macs} Macs.</li>
+            </ul>
+            <div class="mt-9">
+              {pro.checkout
+                ? <a href={pro.checkout} class="button">Buy Furet Pro for {pro.price}</a>
+                : <p class="text-muted">Start the trial or buy from <span class="text-ink">Furet &gt; Furet Pro…</span> in the app.</p>}
+            </div>
+          </div>
+          <dl class="grid gap-x-12 gap-y-10 sm:grid-cols-2">
+            {proFeatures.map(({ title, text }) => (
+              <div>
+                <dt class="text-lg font-semibold">{title}</dt>
+                <dd class="mt-2 text-muted">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div class="relative mt-20 pb-10 sm:pb-24">
+          <Image
+            src={twoPanes}
+            widths={[800, 1600, 2400]}
+            sizes="(min-width: 72rem) 70rem, 100vw"
+            alt="Furet with two panes: Downloads on the left, Documents on the right with Clients open in the list and the size of every folder."
+            class="shot w-full"
+          />
+          <Image
+            src={batchRename}
+            widths={[560, 1120]}
+            sizes="(min-width: 40rem) 30rem, 80vw"
+            alt="Batch rename replacing IMG_ with acme-shoot- in eight photo names, each new name shown next to the old one."
+            class="shot absolute -bottom-0 right-4 w-[min(30rem,62%)] sm:right-10"
+          />
+        </div>
+      </div>
+    </section>
+
+    <section class="mx-auto max-w-6xl px-6 py-24">
+      <h2 class="text-2xl">Questions</h2>
+      <dl class="mt-10 grid gap-x-16 gap-y-10 md:grid-cols-2">
+        {questions.map(({ q, a }) => (
+          <div class="max-w-[34rem]">
+            <dt class="text-lg font-semibold">{q}</dt>
+            <dd class="mt-2 text-muted">{a}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  </main>
+  <Footer />
+</Layout>

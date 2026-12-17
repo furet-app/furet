@@ -1,0 +1,59 @@
+---
+import Page from '../components/Page.astro'
+import { contact } from '../lib/site'
+---
+
+<Page
+  title="Privacy"
+  description="What Furet, the file manager for macOS, and furet.app do with your data."
+  note="Last updated December 17, 2026"
+  robots="noindex,follow"
+>
+  <p>Furet looks at your files on your Mac and nowhere else. This page lists everything that leaves it, and what this website keeps.</p>
+
+  <h2>Who is responsible</h2>
+  <p>
+    Joris Gallot, entrepreneur individuel, SIREN 897 782 983, SIRET 897 782 983 00034,
+    2 rue Saint Vincent de Paul, 69008 Lyon, France. Write to <a href={`mailto:${contact}`}>{contact}</a> for anything on this page.
+  </p>
+
+  <h2>What stays on your Mac</h2>
+  <p>
+    Your files, their names and their contents never leave your Mac: listing, sorting and searching, inside files too, all run on it.
+    What Furet remembers is in <code>~/Library/Application Support/app.furet/state.sqlite</code>: the windows and tabs you had open,
+    the sort of each folder, the folders you visit for Go to Folder, the days of your Pro trial and your license key.
+    Deleting that file makes Furet forget all of it.
+  </p>
+
+  <h2>What Furet sends</h2>
+  <ul>
+    <li>
+      <strong>Updates.</strong> Once a day, and when you choose Check for Updates, Furet downloads the list of versions from GitHub.
+      GitHub sees your IP address and Furet’s version, like for any download.
+    </li>
+    <li>
+      <strong>Your Pro license.</strong> When you enter a license key, Furet sends it to Polar with the name of your Mac,
+      so you can tell your Macs apart when you free one. Then, about once a week, it asks Polar whether the key is still valid.
+    </li>
+  </ul>
+  <p>Furet has no account, no analytics, no crash reporting and no ads.</p>
+
+  <h2>Buying Furet Pro</h2>
+  <p>
+    Polar sells Furet Pro as merchant of record: it takes the payment, handles taxes and receipts, and keeps your name, email and billing details
+    under <a href="https://polar.sh/legal/privacy">its own privacy policy</a>. Polar shares with us the name and email of the buyer and what was bought,
+    so we can answer questions about a purchase.
+  </p>
+
+  <h2>This website</h2>
+  <p>
+    furet.app sets no cookies and has no analytics or third-party scripts. The server that hosts it, at Hetzner in Germany,
+    logs each request (IP address, page, browser) to keep the site running and secure.
+  </p>
+
+  <h2>Your rights</h2>
+  <p>
+    Under the GDPR you can ask what we hold about you, have it corrected or deleted, and object to its use: write to <a href={`mailto:${contact}`}>{contact}</a>.
+    You can also complain to the CNIL, the French data protection authority.
+  </p>
+</Page>

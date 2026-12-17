@@ -1,0 +1,29 @@
+---
+import Layout from '../layouts/Layout.astro'
+import Footer from './Footer.astro'
+import Header from './Header.astro'
+
+interface Props {
+  title: string
+  description: string
+  robots?: string
+  /** A line under the title, like the date of the last change. */
+  note?: string
+}
+
+const { title, description, robots, note } = Astro.props
+---
+
+<Layout title={title} description={description} robots={robots}>
+  <Header />
+  <main class="mx-auto max-w-6xl px-6 pt-12 pb-24 sm:pt-16">
+    <div class="max-w-[42rem]">
+      <h1 class="text-2xl">{title}</h1>
+      {note && <p class="mt-3 text-sm text-muted">{note}</p>}
+      <div class="prose-page mt-4">
+        <slot />
+      </div>
+    </div>
+  </main>
+  <Footer />
+</Layout>

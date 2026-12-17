@@ -1,0 +1,23 @@
+---
+import icon from '../assets/furet-icon.svg'
+import { contact, pro, repository } from '../lib/site'
+
+const links = [
+  { href: '/changelog', label: 'Changelog' },
+  { href: repository, label: 'GitHub' },
+  ...(pro.portal ? [{ href: pro.portal, label: 'Your license' }] : []),
+  { href: `mailto:${contact}`, label: 'Contact' },
+  { href: '/privacy', label: 'Privacy' },
+  { href: '/terms', label: 'Terms' },
+]
+---
+
+<footer class="border-t border-stone/70">
+  <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-4 px-6 py-10 text-sm text-muted">
+    <img src={icon.src} width="28" height="28" alt="" />
+    <p>&copy; 2026 Joris Gallot</p>
+    <nav class="flex flex-wrap gap-x-6 gap-y-2 sm:ml-auto" aria-label="Footer">
+      {links.map(({ href, label }) => <a href={href} class="hover:text-ink">{label}</a>)}
+    </nav>
+  </div>
+</footer>

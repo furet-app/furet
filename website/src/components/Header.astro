@@ -1,0 +1,19 @@
+---
+import logo from '../assets/furet-logo.svg'
+import { download } from '../lib/releases'
+import { repository } from '../lib/site'
+
+const { url } = await download()
+---
+
+<header class="mx-auto flex max-w-6xl items-center justify-between gap-6 px-6 py-6">
+  <a href="/" class="shrink-0">
+    <img src={logo.src} width={logo.width} height={logo.height} alt="Furet" class="h-8 w-auto" />
+  </a>
+  <nav class="flex items-center gap-6 text-[0.9375rem] font-medium" aria-label="Main">
+    <a href="/#pro" class="hover:text-muted max-sm:hidden">Pro</a>
+    <a href="/changelog" class="hover:text-muted max-sm:hidden">Changelog</a>
+    <a href={repository} class="hover:text-muted max-sm:hidden">GitHub</a>
+    <a href={url} class="button button-quiet !py-2 !px-4">Download</a>
+  </nav>
+</header>

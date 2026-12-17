@@ -82,6 +82,7 @@
       key <combo>            sends a key: cmd+t, cmd+shift+g, down, return, escape, tab, space, delete
       type <text>            types text where the focus is
       wait [seconds]         until reloads and searches settle (default 5)
+      size <width> <height>  resizes the current window, its top left corner kept
       region                 where the current window and its panels are on screen: x,y,width,height
       snapshot <png>         (scripts/furet) captures that region
       render <png> [title]   draws the frontmost window, or the one whose title contains [title] (Get Info...),
@@ -158,6 +159,16 @@
         return "ok"
       case "wait":
         await settle(timeout: .seconds(Double(argument) ?? 5))
+        return "ok"
+      case "size":
+        let numbers = argument.split(separator: " ").compactMap { Double($0) }
+        guard numbers.count == 2, let window = try currentTab().window else {
+          throw ControlError(description: "size needs a width and a height")
+        }
+        var frame = window.frame
+        frame.origin.y += frame.height - numbers[1]
+        frame.size = NSSize(width: numbers[0], height: numbers[1])
+        window.setFrame(frame, display: true)
         return "ok"
       case "region":
         return try region()

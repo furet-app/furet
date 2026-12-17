@@ -1,0 +1,59 @@
+---
+import Page from '../components/Page.astro'
+import { contact, pro, repository } from '../lib/site'
+---
+
+<Page
+  title="Terms"
+  description="The terms for using Furet and buying Furet Pro."
+  note="Last updated December 17, 2026"
+  robots="noindex,follow"
+>
+  <h2>Who we are</h2>
+  <p>
+    Furet is made by Joris Gallot, entrepreneur individuel, SIREN 897 782 983, SIRET 897 782 983 00034,
+    2 rue Saint Vincent de Paul, 69008 Lyon, France. By using Furet or buying Furet Pro, you accept these terms.
+  </p>
+
+  <h2>Furet and Furet Pro</h2>
+  <p>
+    Furet is free to download and use. Furet Pro unlocks folder sizes, two panes, batch rename and search in contents.
+    Its source code is published under the <a href={`${repository}/blob/main/LICENSE`}>FSL-1.1-MIT license</a>, which governs the code;
+    these terms govern the app we distribute and Furet Pro.
+  </p>
+
+  <h2>Trial</h2>
+  <p>
+    Every Pro feature can be tried for {pro.trialDays} days of use, counted from the first time you use one. Only the days you open Furet count.
+    The trial needs no account and no payment method.
+  </p>
+
+  <h2>License</h2>
+  <ul>
+    <li>Furet Pro costs {pro.price}, paid once. Taxes may be added at checkout depending on where you live.</li>
+    <li>A license unlocks Pro in every version of Furet released within one year of the purchase, for as long as you use those versions.</li>
+    <li>Versions released after that year keep the free features; Pro needs a new license in them.</li>
+    <li>A license works on up to {pro.macs} Macs at a time. Freeing one from Furet Pro’s window lets you use it on another.</li>
+  </ul>
+
+  <h2>Payment and refunds</h2>
+  <p>
+    Polar sells Furet Pro as merchant of record and its terms apply to the payment. Payments are not refundable,
+    except where the law requires it; write to <a href={`mailto:${contact}`}>{contact}</a> if something went wrong with a purchase.
+  </p>
+
+  <h2>Your files</h2>
+  <p>
+    Furet copies, moves, renames and deletes files when you ask it to. It is provided as is, without warranty: keep backups of what matters,
+    with Time Machine or otherwise. To the extent the law allows, we are not liable for lost data or indirect damages.
+  </p>
+
+  <h2>Changes</h2>
+  <p>We may change these terms; the date at the top says when they last did. A change never takes back a license you already bought.</p>
+
+  <h2>Law</h2>
+  <p>These terms are governed by French law. Disputes go to the courts of Lyon, France, unless the law of your country gives you another choice.</p>
+
+  <h2>Contact</h2>
+  <p><a href={`mailto:${contact}`}>{contact}</a></p>
+</Page>

@@ -1,0 +1,158 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mac: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', sans-serif;
+
+  /* The logo's palette, brand/README.md. Cinnamon marks what was found, and nothing else. */
+  --color-ink: #2a2421;
+  --color-muted: #6b615a;
+  --color-paper: #f6f1e9;
+  --color-stone: #d8d0c3;
+  --color-cinnamon: #d9642b;
+  /* Cinnamon dark enough for white text on it. */
+  --color-cinnamon-deep: #b54e1c;
+
+  /* A classical scale, 14 to 72. */
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.3125rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 2.25rem;
+  --text-2xl--line-height: 1.12;
+  --text-3xl: 3.75rem;
+  --text-3xl--line-height: 1;
+  --text-4xl: 4.5rem;
+  --text-4xl--line-height: 0.98;
+}
+
+@layer base {
+  html {
+    color: var(--color-ink);
+    background: white;
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-cinnamon) 25%, white);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  kbd {
+    font-family: var(--font-mac);
+    font-size: 0.85em;
+    padding: 0.1em 0.4em;
+    border: 1px solid var(--color-stone);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+}
+
+@layer components {
+  .link {
+    text-decoration-line: underline;
+    text-decoration-color: var(--color-stone);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+    transition: text-decoration-color 150ms;
+  }
+
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.8rem 1.3rem;
+    border-radius: 999px;
+    background: var(--color-ink);
+    color: white;
+    font-weight: 600;
+    transition: background-color 150ms;
+  }
+
+  .button:hover {
+    background: black;
+  }
+
+  .button-quiet {
+    background: transparent;
+    color: var(--color-ink);
+    box-shadow: inset 0 0 0 1.5px var(--color-stone);
+  }
+
+  .button-quiet:hover {
+    background: var(--color-paper);
+  }
+
+  .prose-page h2 {
+    margin-top: 2.5rem;
+    font-size: var(--text-xl);
+    line-height: var(--text-xl--line-height);
+  }
+
+  .prose-page p,
+  .prose-page ul {
+    margin-top: 0.9rem;
+    color: var(--color-muted);
+  }
+
+  .prose-page ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+
+  .prose-page li + li {
+    margin-top: 0.4rem;
+  }
+
+  .prose-page a {
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone);
+    text-underline-offset: 0.2em;
+  }
+}
+
+@layer components {
+  /* A screenshot of the app, framed like a window. */
+  .shot {
+    border-radius: 14px;
+    background: white;
+    box-shadow:
+      0 0 0 1px rgb(42 36 33 / 0.14),
+      0 24px 60px -18px rgb(42 36 33 / 0.32),
+      0 6px 16px -6px rgb(42 36 33 / 0.12);
+  }
+}

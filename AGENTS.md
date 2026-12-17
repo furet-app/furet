@@ -7,6 +7,8 @@
 - `Packages/FuretKit`: local package with the AppKit UI (`FuretKit`), the generated bindings (`FuretCore`), the core as a binary target (`FuretFFI`) and the tests (`FuretKitTests`, Swift Testing, also run by the Furet scheme).
 - `Apps/macOS`: thin app target: creates the `AppController` and, in Release builds only, Sparkle's updater.
 - State lives in `~/Library/Application Support/<bundle id>/state.sqlite`.
+- `brand`: the logo and the app icon (`Apps/macOS/Furet.icon`), all drawn by `brand/make.py`; usage in `brand/README.md`.
+- `website`: furet.app, Astro and Tailwind, its own pnpm project. The home page's demo searches a made-up folder (`demo-tree.ts`) with a port of the app's ranking (`fuzzy.ts`): keep it in step with `fuzzy.rs` and `search.rs`. The download link and the changelog come from GitHub's releases at build time, so redeploy the site after each release. Deployed by `.github/workflows/website-deploy.yml` (Docker image, Dokploy).
 
 ## Rules
 
@@ -24,7 +26,7 @@
 Check every UI change in the running app, not only in unit tests:
 
 - `scripts/run.sh [--no-build] [FURET_VAR=value...]` builds the Debug app and opens it in the background (output in `build/run.log`); add `FURET_STATE=memory` to leave the dev state untouched.
-- `scripts/furet <command>` drives it through a socket (Debug builds only, `Control.swift`): `state` (windows, tabs, sidebar, focus, Go to Folder, sheets, other windows as JSON), `rows`, `go`, `select`, `menu`, `key cmd+shift+g`, `type`, `press <button>`, `pick <item>`, `wait`, `snapshot <png>`, `render <png> [title]`, `quit`. Add a command there when a check needs one.
+- `scripts/furet <command>` drives it through a socket (Debug builds only, `Control.swift`): `state` (windows, tabs, sidebar, focus, Go to Folder, sheets, other windows as JSON), `rows`, `go`, `select`, `menu`, `key cmd+shift+g`, `type`, `press <button>`, `pick <item>`, `wait`, `size <width> <height>`, `snapshot <png>`, `render <png> [title]`, `quit`. Add a command there when a check needs one.
 - With the screen locked or asleep the app never becomes active: menus and shortcuts still reach the front window through the socket, `snapshot` captures nothing and `render` draws the window from the app instead (without the sidebar's vibrancy).
 - `FuretUITests` (its own scheme) clicks and types in the app with XCTest: double-click, tabs, Go to Folder, search, folders shown inline, Get Info. It needs macOS Automation Mode, takes over the mouse while it runs, and works with the screen locked.
 
@@ -47,7 +49,7 @@ Bench and snapshot runs use an in-memory store, so they never change what is rem
 
 ## Commands
 
-`just` lists the recipes (`Justfile`); CI (`.github/workflows/ci.yml`) runs `just rust` on Linux, and `just rust`, `just swift` and `just build` on macOS. Run `just check` before handing a change over.
+`just` lists the recipes (`Justfile`); CI (`.github/workflows/ci.yml`) runs `just rust` on Linux, `just rust`, `just swift` and `just build` on macOS, and typechecks and builds the website. Run `just check` before handing a change over.
 
 ```bash
 just check                         # what CI runs: Rust fmt, clippy, tests; Swift lint and tests; the app
@@ -59,6 +61,7 @@ just ui-test                       # UI tests, real clicks
 just run FURET_STATE=memory && scripts/furet state  # the Debug app, driven from the shell
 just bench <dir>                   # Release build, FURET_BENCH=1 on <dir>
 just release [--publish]           # signed, notarized DMG and appcast
+just website                       # typecheck and build furet.app
 cargo run --release -p furet-core --example bench_list -- <dir>          # listing and sort timings
 cargo run --release -p furet-core --example bench_search -- <dir> [query,query...] [--contents]  # walk and query timings, top results
 ```
