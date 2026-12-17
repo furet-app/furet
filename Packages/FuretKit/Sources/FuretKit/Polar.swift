@@ -19,9 +19,11 @@ struct Polar: Sendable {
 
   static let sandbox = Polar(
     api: URL(string: "https://sandbox-api.polar.sh")!,
-    organization: "",
-    benefit: "",
-    checkout: nil
+    organization: "2b14f94f-d6bf-4e34-adc0-8e2d68cd50c7",
+    benefit: "63e2fee7-1673-4f2c-974a-7d0f89e0d062",
+    checkout: URL(
+      string:
+        "https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_xDcLvni0WhIGux7E0iNDSzIQ96fpasWzC6ckk2csm4O/redirect")
   )
 
   /// Development builds buy and activate in Polar's sandbox.

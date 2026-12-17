@@ -440,7 +440,8 @@
         try perform(item, named: item.title)
         return
       }
-      guard let window = try NSApp.keyWindow ?? currentTab().window else {
+      guard let window = try NSApp.keyWindow ?? NSApp.orderedWindows.first(where: \.isVisible) ?? currentTab().window
+      else {
         throw ControlError(description: "no window")
       }
       for type in [NSEvent.EventType.keyDown, .keyUp] {
