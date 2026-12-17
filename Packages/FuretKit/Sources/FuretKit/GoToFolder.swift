@@ -14,9 +14,11 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   NSTableViewDelegate
 {
   static let limit: UInt32 = 8
-  private static let width: CGFloat = 560
-  private static let rowHeight: CGFloat = 34
-  private static let fieldHeight: CGFloat = 52
+  private static let width: CGFloat = 600
+  private static let rowHeight: CGFloat = 44
+  private static let fieldHeight: CGFloat = 56
+  /// Space above and below the rows.
+  private static let listInset: CGFloat = 6
 
   let field = NSTextField()
   let table = NSTableView()
@@ -68,6 +70,10 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     background.blendingMode = .behindWindow
     panel.contentView = background
 
+    let icon = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!)
+    icon.symbolConfiguration = .init(pointSize: 17, weight: .medium)
+    icon.contentTintColor = .secondaryLabelColor
+
     field.placeholderString = String(localized: "Go to Folder", bundle: .module)
     field.setAccessibilityIdentifier("goToFolder")
     field.font = .systemFont(ofSize: 20)
@@ -80,7 +86,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("folder"))
     table.addTableColumn(column)
     table.headerView = nil
-    table.style = .inset
+    table.style = .plain
     table.rowHeight = Self.rowHeight
     table.intercellSpacing = .zero
     table.backgroundColor = .clear
@@ -92,21 +98,25 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     scrollView.documentView = table
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = false
+    scrollView.automaticallyAdjustsContentInsets = false
+    scrollView.contentInsets = NSEdgeInsets(top: Self.listInset, left: 0, bottom: Self.listInset, right: 0)
     separator.boxType = .separator
 
-    for view in [field, separator, scrollView] as [NSView] {
+    for view in [icon, field, separator, scrollView] as [NSView] {
       view.translatesAutoresizingMaskIntoConstraints = false
       background.addSubview(view)
     }
     NSLayoutConstraint.activate([
-      field.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 18),
-      field.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -18),
-      field.centerYAnchor.constraint(equalTo: background.topAnchor, constant: Self.fieldHeight / 2),
+      icon.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 20),
+      icon.centerYAnchor.constraint(equalTo: background.topAnchor, constant: Self.fieldHeight / 2),
+      field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+      field.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -20),
+      field.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
       separator.leadingAnchor.constraint(equalTo: background.leadingAnchor),
       separator.trailingAnchor.constraint(equalTo: background.trailingAnchor),
       separator.topAnchor.constraint(equalTo: background.topAnchor, constant: Self.fieldHeight),
-      scrollView.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-      scrollView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+      scrollView.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 8),
+      scrollView.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
       scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor),
       scrollView.bottomAnchor.constraint(equalTo: background.bottomAnchor),
     ])
@@ -162,6 +172,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     table.reloadData()
     if !found.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     resize()
+    reveal(0)
     if let newTab = pendingGo {
       pendingGo = nil
       go(newTab: newTab)
@@ -171,7 +182,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   /// Grows down from the field to fit the suggestions.
   private func resize() {
     guard let panel = window else { return }
-    let list = suggestions.isEmpty ? 0 : CGFloat(suggestions.count) * Self.rowHeight + 12
+    let list = suggestions.isEmpty ? 0 : CGFloat(suggestions.count) * Self.rowHeight + Self.listInset * 2
     separator.isHidden = suggestions.isEmpty
     var frame = panel.frame
     let height = Self.fieldHeight + list
@@ -198,7 +209,14 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     guard !suggestions.isEmpty else { return }
     let row = min(max(table.selectedRow + step, 0), suggestions.count - 1)
     table.selectRowIndexes([row], byExtendingSelection: false)
-    table.scrollRowToVisible(row)
+    reveal(row)
+  }
+
+  /// Scrolls to `row`; the first one with the space above it.
+  private func reveal(_ row: Int) {
+    guard row == 0 else { return table.scrollRowToVisible(row) }
+    scrollView.contentView.scroll(to: NSPoint(x: 0, y: -Self.listInset))
+    scrollView.reflectScrolledClipView(scrollView.contentView)
   }
 
   /// Puts the selected folder in the field, ready for its subfolders.
@@ -254,7 +272,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   }
 
   func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-    EmphasizedRowView()
+    SuggestionRowView()
   }
 }
 
@@ -272,11 +290,12 @@ final class GoToFolderPanel: NSPanel {
   }
 }
 
-/// The selection stays blue while the field has focus.
-private final class EmphasizedRowView: NSTableRowView {
-  override var isEmphasized: Bool {
-    get { true }
-    set {}
+/// The field keeps focus, so the selection is a quiet fill under normal label colors.
+private final class SuggestionRowView: NSTableRowView {
+  override func drawSelection(in dirtyRect: NSRect) {
+    guard selectionHighlightStyle != .none else { return }
+    NSColor.labelColor.withAlphaComponent(0.1).setFill()
+    NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 8, yRadius: 8).fill()
   }
 }
 
@@ -288,7 +307,7 @@ private final class SuggestionCell: NSTableCellView {
 
   init() {
     super.init(frame: .zero)
-    name.font = .systemFont(ofSize: 13)
+    name.font = .systemFont(ofSize: 14, weight: .medium)
     name.lineBreakMode = .byTruncatingTail
     location.font = .systemFont(ofSize: 11)
     location.textColor = .secondaryLabelColor
@@ -296,16 +315,16 @@ private final class SuggestionCell: NSTableCellView {
     let text = NSStackView(views: [name, location])
     text.orientation = .vertical
     text.alignment = .leading
-    text.spacing = 0
+    text.spacing = 1
     let row = NSStackView(views: [icon, text])
-    row.spacing = 8
+    row.spacing = 10
     row.translatesAutoresizingMaskIntoConstraints = false
     addSubview(row)
     NSLayoutConstraint.activate([
-      icon.widthAnchor.constraint(equalToConstant: 22),
-      icon.heightAnchor.constraint(equalToConstant: 22),
-      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-      row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+      icon.widthAnchor.constraint(equalToConstant: 26),
+      icon.heightAnchor.constraint(equalToConstant: 26),
+      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+      row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
       row.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
   }

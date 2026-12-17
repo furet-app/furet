@@ -205,7 +205,10 @@
 
     /// The frontmost window's frame view, toolbar and tab bar included, drawn off screen.
     private func render(to path: String, title: String?) throws -> String {
-      let window = NSApp.orderedWindows.first { $0.isVisible && (title.map($0.title.contains) ?? true) }
+      // orderedWindows leaves out child panels such as Go to Folder: without a title, the key window wins.
+      let window =
+        title == nil && NSApp.keyWindow?.isVisible == true
+        ? NSApp.keyWindow : NSApp.orderedWindows.first { $0.isVisible && (title.map($0.title.contains) ?? true) }
       guard let window, let view = window.contentView?.superview ?? window.contentView,
         let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
       else { throw ControlError(description: "no window to render") }
