@@ -19,11 +19,14 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   private static let fieldHeight: CGFloat = 56
   /// Space above and below the rows.
   private static let listInset: CGFloat = 6
+  private static let footerHeight: CGFloat = 32
 
   let field = NSTextField()
   let table = NSTableView()
   private let scrollView = NSScrollView()
   private let separator = NSBox()
+  /// Says why the list is empty: nothing matches, or Return goes to the file typed.
+  private let message = NSTextField(labelWithString: "")
   private(set) var suggestions: [FolderSuggestion] = []
   private let store: Store
   private let here: String?
@@ -101,8 +104,12 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     scrollView.automaticallyAdjustsContentInsets = false
     scrollView.contentInsets = NSEdgeInsets(top: Self.listInset, left: 0, bottom: Self.listInset, right: 0)
     separator.boxType = .separator
+    message.font = .systemFont(ofSize: 13)
+    message.textColor = .secondaryLabelColor
+    message.lineBreakMode = .byTruncatingMiddle
+    let footer = Self.footer()
 
-    for view in [icon, field, separator, scrollView] as [NSView] {
+    for view in [icon, field, separator, scrollView, message, footer] as [NSView] {
       view.translatesAutoresizingMaskIntoConstraints = false
       background.addSubview(view)
     }
@@ -118,8 +125,49 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
       scrollView.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 8),
       scrollView.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
       scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor),
-      scrollView.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+      scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
+      message.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 20),
+      message.trailingAnchor.constraint(lessThanOrEqualTo: background.trailingAnchor, constant: -20),
+      message.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
+      footer.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+      footer.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+      footer.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+      footer.heightAnchor.constraint(equalToConstant: Self.footerHeight),
     ])
+  }
+
+  /// The keys the panel answers to, under the list.
+  private static func footer() -> NSView {
+    let hints = [
+      ("↩", String(localized: "Open", bundle: .module)),
+      ("⌘↩", String(localized: "Open in New Tab", bundle: .module)),
+      ("⇥", String(localized: "Complete", bundle: .module)),
+    ]
+    let items = hints.map { key, action in
+      let label = NSTextField(labelWithString: action)
+      label.font = .systemFont(ofSize: 11)
+      label.textColor = .secondaryLabelColor
+      let item = NSStackView(views: [KeyCap(key), label])
+      item.spacing = 6
+      return item
+    }
+    let keys = NSStackView(views: items)
+    keys.spacing = 18
+    let line = NSBox()
+    line.boxType = .separator
+    let footer = NSView()
+    for view in [line, keys] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      footer.addSubview(view)
+    }
+    NSLayoutConstraint.activate([
+      line.leadingAnchor.constraint(equalTo: footer.leadingAnchor),
+      line.trailingAnchor.constraint(equalTo: footer.trailingAnchor),
+      line.topAnchor.constraint(equalTo: footer.topAnchor),
+      keys.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16),
+      keys.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+    ])
+    return footer
   }
 
   /// Shows over the top of `window`, under its toolbar, with the most visited folders.
@@ -129,9 +177,9 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     panel.setFrame(
       NSRect(
         x: window.frame.midX - width / 2,
-        y: window.frame.maxY - 90 - Self.fieldHeight,
+        y: window.frame.maxY - 90 - Self.height(rows: 1),
         width: width,
-        height: Self.fieldHeight
+        height: Self.height(rows: 1)
       ),
       display: false
     )
@@ -171,6 +219,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     shownQuery = query
     table.reloadData()
     if !found.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+    message.stringValue = found.isEmpty ? Self.emptyMessage(for: query) : ""
     resize()
     reveal(0)
     if let newTab = pendingGo {
@@ -179,13 +228,28 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     }
   }
 
-  /// Grows down from the field to fit the suggestions.
+  private static func height(rows: Int) -> CGFloat {
+    fieldHeight + CGFloat(rows) * rowHeight + listInset * 2 + footerHeight
+  }
+
+  /// What the list says when it has no folder for `query`.
+  private static func emptyMessage(for query: String) -> String {
+    let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+    var isDirectory: ObjCBool = false
+    if typed.hasPrefix("/"), FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory),
+      !isDirectory.boolValue
+    {
+      let name = FileManager.default.displayName(atPath: typed)
+      return String(localized: "Return shows \(name) in its folder", bundle: .module)
+    }
+    return String(localized: "No folder matches", bundle: .module)
+  }
+
+  /// Grows down from the field to fit the suggestions, or the message saying there are none.
   private func resize() {
     guard let panel = window else { return }
-    let list = suggestions.isEmpty ? 0 : CGFloat(suggestions.count) * Self.rowHeight + Self.listInset * 2
-    separator.isHidden = suggestions.isEmpty
     var frame = panel.frame
-    let height = Self.fieldHeight + list
+    let height = Self.height(rows: max(suggestions.count, 1))
     frame.origin.y += frame.height - height
     frame.size.height = height
     panel.setFrame(frame, display: true)
@@ -290,6 +354,33 @@ final class GoToFolderPanel: NSPanel {
   }
 }
 
+/// A key as the footer shows it: its symbol in a rounded box.
+private final class KeyCap: NSView {
+  init(_ key: String) {
+    super.init(frame: .zero)
+    let label = NSTextField(labelWithString: key)
+    label.font = .systemFont(ofSize: 11, weight: .medium)
+    label.textColor = .secondaryLabelColor
+    label.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(label)
+    NSLayoutConstraint.activate([
+      label.centerXAnchor.constraint(equalTo: centerXAnchor),
+      label.centerYAnchor.constraint(equalTo: centerYAnchor),
+      label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 5),
+      heightAnchor.constraint(equalToConstant: 18),
+      widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.labelColor.withAlphaComponent(0.08).setFill()
+    NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+  }
+}
+
 /// The field keeps focus, so the selection is a quiet fill under normal label colors.
 private final class SuggestionRowView: NSTableRowView {
   override func drawSelection(in dirtyRect: NSRect) {
@@ -303,14 +394,27 @@ private final class SuggestionRowView: NSTableRowView {
 private final class SuggestionCell: NSTableCellView {
   private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
   private static let locationFont = NSFont.systemFont(ofSize: 11)
+  private static let ago: RelativeDateTimeFormatter = {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .short
+    formatter.dateTimeStyle = .named
+    return formatter
+  }()
 
   private let icon = NSImageView()
   private let name = NSTextField(labelWithString: "")
   private let location = NSTextField(labelWithString: "")
+  /// When the folder was last opened: why it ranks where it does.
+  private let visited = NSTextField(labelWithString: "")
 
   init() {
     super.init(frame: .zero)
     location.textColor = .secondaryLabelColor
+    visited.font = .systemFont(ofSize: 11)
+    visited.textColor = .tertiaryLabelColor
+    visited.setContentCompressionResistancePriority(.required, for: .horizontal)
+    visited.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(visited)
     let text = NSStackView(views: [name, location])
     text.orientation = .vertical
     text.alignment = .leading
@@ -323,8 +427,10 @@ private final class SuggestionCell: NSTableCellView {
       icon.widthAnchor.constraint(equalToConstant: 26),
       icon.heightAnchor.constraint(equalToConstant: 26),
       row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-      row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+      row.trailingAnchor.constraint(lessThanOrEqualTo: visited.leadingAnchor, constant: -12),
       row.centerYAnchor.constraint(equalTo: centerYAnchor),
+      visited.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      visited.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
   }
 
@@ -359,6 +465,13 @@ private final class SuggestionCell: NSTableCellView {
       shown, at: inPath, font: Self.locationFont, matchFont: .systemFont(ofSize: 11, weight: .semibold),
       color: .secondaryLabelColor, lineBreak: .byTruncatingMiddle)
     location.isHidden = path == "/"
+    // Under a minute reads "now", not "3 sec. ago".
+    let now = Date.now.timeIntervalSince1970
+    visited.stringValue =
+      suggestion.visited.map {
+        let age = TimeInterval($0) - now
+        return Self.ago.localizedString(fromTimeInterval: age > -60 ? 0 : age)
+      } ?? ""
   }
 
   /// `text` with the characters at `indices` (Unicode scalars) in the accent color.

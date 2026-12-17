@@ -391,6 +391,16 @@
         }
       }
     },
+    "Complete": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compléter"
+          }
+        }
+      }
+    },
     "Compress": {
       "localizations": {
         "fr": {
@@ -961,6 +971,16 @@
         }
       }
     },
+    "No folder matches": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dossier ne correspond"
+          }
+        }
+      }
+    },
     "Open": {
       "localizations": {
         "fr": {
@@ -1107,6 +1127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remplacer par :"
+          }
+        }
+      }
+    },
+    "Return shows %@ in its folder": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour affiche %@ dans son dossier"
           }
         }
       }

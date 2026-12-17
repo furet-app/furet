@@ -384,12 +384,14 @@ impl FolderSizes {
 }
 
 /// How far a search's walk got.
-/// A folder Go to Folder suggests; `matches` are the indices of the chars (Unicode scalars) of
-/// `path` the query matched.
+/// A folder Go to Folder suggests.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FolderSuggestion {
   pub path: String,
+  /// The chars (Unicode scalars) of `path` the query matched, as indices.
   pub matches: Vec<u32>,
+  /// When it was last opened, in seconds since the Unix epoch.
+  pub visited: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, uniffi::Record)]
@@ -673,9 +675,9 @@ impl Store {
     Ok(self.lock().record_visit(Path::new(&dir), now())?)
   }
 
-  /// Folders for Go to Folder, best first, with the chars of each path the query matched. A query typed as a path ("/", "~") completes it;
-  /// any other query ranks the folders visited, `places` and the folders in `here`.
-  /// Visited folders that are gone are forgotten.
+  /// Folders for Go to Folder, best first. A query typed as a path ("/", "~") completes it;
+  /// any other query ranks the folders visited, `places` and the folders in `here`, but not
+  /// `here` itself. Visited folders that are gone are forgotten.
   pub fn jump(
     &self,
     query: String,
@@ -686,17 +688,19 @@ impl Store {
   ) -> Vec<FolderSuggestion> {
     let limit = limit as usize;
     let home = Path::new(&home);
+    let visits = self.lock().visits().unwrap_or_default();
+    let visited: HashMap<PathBuf, i64> = visits.iter().map(|visit| (visit.path.clone(), visit.last)).collect();
     let suggestion = |path: &Path| FolderSuggestion {
       path: string(path),
       matches: jump::positions(&query, path, home)
         .into_iter()
         .map(|i| i as u32)
         .collect(),
+      visited: visited.get(path).copied(),
     };
     if let Some(completions) = jump::complete(query.trim_start(), home) {
       return completions.iter().take(limit).map(|path| suggestion(path)).collect();
     }
-    let visits = self.lock().visits().unwrap_or_default();
     let now = now();
     let mut candidates: Vec<jump::Candidate> = visits
       .into_iter()
@@ -713,9 +717,13 @@ impl Store {
     );
     candidates.extend(others.map(|path| jump::Candidate { path, frecency: 0.0 }));
     let mut found = Vec::with_capacity(limit);
+    let here = here.map(PathBuf::from);
     for path in jump::rank(&query, candidates) {
       if found.len() == limit {
         break;
+      }
+      if Some(&path) == here.as_ref() {
+        continue;
       }
       if path.is_dir() {
         found.push(suggestion(&path));
@@ -1237,18 +1245,17 @@ mod tests {
 
     let found = store.jump("zdir".into(), None, vec![], "/".into(), 5);
     let name_at = root.chars().count() as u32 + 1;
-    assert_eq!(
-      found,
-      [FolderSuggestion {
-        path: format!("{root}/zdir"),
-        matches: (name_at..name_at + 4).collect(),
-      }]
-    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].path, format!("{root}/zdir"));
+    assert_eq!(found[0].matches, (name_at..name_at + 4).collect::<Vec<_>>());
+    assert!(found[0].visited.is_some_and(|last| last > 0));
     assert_eq!(store.lock().visits().unwrap().len(), 1);
-    assert_eq!(
-      paths(store.jump("".into(), Some(root.clone()), vec![root.clone()], "/".into(), 5)),
-      [format!("{root}/zdir"), root.clone()]
-    );
+    let found = store.jump("".into(), None, vec![root.clone()], "/".into(), 5);
+    assert_eq!(found[1].visited, None);
+    assert_eq!(paths(found), [format!("{root}/zdir"), root.clone()]);
+    // The folder shown is where the panel is, not somewhere to go.
+    let found = store.jump("".into(), Some(root.clone()), vec![root.clone()], "/".into(), 5);
+    assert!(!paths(found).contains(&root));
     let found = store.jump(format!("{root}/z"), None, vec![], "/".into(), 5);
     assert_eq!(paths(found.clone()), [format!("{root}/zdir")]);
     assert_eq!(found[0].matches, [name_at]);
