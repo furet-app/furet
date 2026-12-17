@@ -12,9 +12,9 @@ struct Polar: Sendable {
 
   static let production = Polar(
     api: URL(string: "https://api.polar.sh")!,
-    organization: "",
-    benefit: "",
-    checkout: nil
+    organization: "ec50a645-c03c-4e6a-996f-3d71597b32d7",
+    benefit: "328baf0c-3ca9-4781-9b83-7138a46673c1",
+    checkout: URL(string: "https://buy.polar.sh/polar_cl_iP3b9kiR87ujX8ged41RaSUSbuheZiPshrMOu48RyBd")
   )
 
   static let sandbox = Polar(
