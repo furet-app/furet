@@ -24,7 +24,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   let table = NSTableView()
   private let scrollView = NSScrollView()
   private let separator = NSBox()
-  private(set) var suggestions: [String] = []
+  private(set) var suggestions: [FolderSuggestion] = []
   private let store: Store
   private let here: String?
   private let choose: (GoToDestination, Bool) -> Void
@@ -222,7 +222,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
   /// Puts the selected folder in the field, ready for its subfolders.
   private func complete() {
     guard suggestions.indices.contains(table.selectedRow) else { return }
-    field.stringValue = (suggestions[table.selectedRow] as NSString).abbreviatingWithTildeInPath + "/"
+    field.stringValue = (suggestions[table.selectedRow].path as NSString).abbreviatingWithTildeInPath + "/"
     field.currentEditor()?.moveToEndOfDocument(nil)
     Task { await update() }
   }
@@ -241,7 +241,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     {
       destination = GoToDestination(folder: (typed as NSString).deletingLastPathComponent, file: typed)
     } else if suggestions.indices.contains(table.selectedRow) {
-      destination = GoToDestination(folder: suggestions[table.selectedRow])
+      destination = GoToDestination(folder: suggestions[table.selectedRow].path)
     } else {
       NSSound.beep()
       return
@@ -254,7 +254,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     guard suggestions.indices.contains(table.clickedRow) else { return }
     close()
     choose(
-      GoToDestination(folder: suggestions[table.clickedRow]),
+      GoToDestination(folder: suggestions[table.clickedRow].path),
       NSApp.currentEvent?.modifierFlags.contains(.command) == true
     )
   }
@@ -299,19 +299,18 @@ private final class SuggestionRowView: NSTableRowView {
   }
 }
 
-/// A folder's icon and name, and where it is in smaller type.
+/// A folder's icon and name, and its path in smaller type, the characters the query matched in color.
 private final class SuggestionCell: NSTableCellView {
+  private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
+  private static let locationFont = NSFont.systemFont(ofSize: 11)
+
   private let icon = NSImageView()
   private let name = NSTextField(labelWithString: "")
   private let location = NSTextField(labelWithString: "")
 
   init() {
     super.init(frame: .zero)
-    name.font = .systemFont(ofSize: 14, weight: .medium)
-    name.lineBreakMode = .byTruncatingTail
-    location.font = .systemFont(ofSize: 11)
     location.textColor = .secondaryLabelColor
-    location.lineBreakMode = .byTruncatingHead
     let text = NSStackView(views: [name, location])
     text.orientation = .vertical
     text.alignment = .leading
@@ -332,10 +331,56 @@ private final class SuggestionCell: NSTableCellView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ path: String) {
+  func show(_ suggestion: FolderSuggestion) {
+    let path = suggestion.path
+    let scalars = path.unicodeScalars
+    let nameAt =
+      path == "/" ? 0 : (scalars.lastIndex(of: "/").map { scalars.distance(from: scalars.startIndex, to: $0) + 1 } ?? 0)
+    let matches = suggestion.matches.map(Int.init)
     icon.image = NSWorkspace.shared.icon(forFile: path)
-    name.stringValue = FileManager.default.displayName(atPath: path)
-    location.stringValue = ((path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
+
+    // A localized name ("Applications" in another language) has no matches to show.
+    let displayName = FileManager.default.displayName(atPath: path)
+    let inName =
+      displayName == String(scalars.dropFirst(nameAt)) ? matches.filter { $0 >= nameAt }.map { $0 - nameAt } : []
+    name.attributedStringValue = Self.highlight(
+      displayName, at: inName, font: Self.nameFont, matchFont: .systemFont(ofSize: 14, weight: .bold),
+      color: .labelColor, lineBreak: .byTruncatingTail)
+
+    // The whole path, under home as "~"; it shows the matches above the name.
+    let home = AppController.home
+    let homeLength = home.unicodeScalars.count
+    let underHome = path == home || path.hasPrefix(home + "/")
+    let shown = underHome ? "~" + String(scalars.dropFirst(homeLength)) : path
+    let inPath =
+      underHome
+      ? matches.filter { $0 >= homeLength && $0 < nameAt }.map { $0 - homeLength + 1 } : matches.filter { $0 < nameAt }
+    location.attributedStringValue = Self.highlight(
+      shown, at: inPath, font: Self.locationFont, matchFont: .systemFont(ofSize: 11, weight: .semibold),
+      color: .secondaryLabelColor, lineBreak: .byTruncatingMiddle)
     location.isHidden = path == "/"
+  }
+
+  /// `text` with the characters at `indices` (Unicode scalars) in the accent color.
+  private static func highlight(
+    _ text: String, at indices: [Int], font: NSFont, matchFont: NSFont, color: NSColor,
+    lineBreak: NSLineBreakMode
+  ) -> NSAttributedString {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = lineBreak
+    let result = NSMutableAttributedString(
+      string: text, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph])
+    let matched = Set(indices)
+    var offset = 0
+    for (index, scalar) in text.unicodeScalars.enumerated() {
+      let length = scalar.utf16.count
+      if matched.contains(index) {
+        result.addAttributes(
+          [.font: matchFont, .foregroundColor: NSColor.controlAccentColor],
+          range: NSRange(location: offset, length: length))
+      }
+      offset += length
+    }
+    return result
   }
 }

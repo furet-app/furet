@@ -69,13 +69,7 @@ pub fn rank(query: &str, candidates: Vec<Candidate>) -> Vec<PathBuf> {
 /// exists, then the subfolders of its parent whose name matches the last component, best first.
 /// None when `query` is not a path.
 pub fn complete(query: &str, home: &Path) -> Option<Vec<PathBuf>> {
-  let expanded = expand(query, home)?;
-  let (dir, partial) = match (expanded.parent(), expanded.file_name()) {
-    (Some(parent), Some(name)) if !query.ends_with('/') && query != "~" => {
-      (parent.to_path_buf(), name.to_string_lossy().into_owned())
-    }
-    _ => (expanded.clone(), String::new()),
-  };
+  let (expanded, dir, partial) = split(query, home)?;
   let mut found = Vec::new();
   if !partial.is_empty() && expanded.is_dir() {
     found.push(expanded.clone());
@@ -96,6 +90,34 @@ pub fn complete(query: &str, home: &Path) -> Option<Vec<PathBuf>> {
   matches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
   found.extend(matches.into_iter().map(|(_, _, path)| path));
   Some(found)
+}
+
+/// The chars of `path`, a suggestion for `query`, that the query matched, as indices: in its
+/// name for a typed path, as `rank` scores it otherwise.
+pub fn positions(query: &str, path: &Path, home: &Path) -> Vec<usize> {
+  let text = path.to_string_lossy();
+  let name_at = text.trim_end_matches('/').rfind('/').map_or(0, |slash| slash + 1);
+  let Some((expanded, _, partial)) = split(query.trim_start(), home) else {
+    return search::positions(&text, name_at, &Pattern::new(query));
+  };
+  if path == expanded {
+    return Vec::new();
+  }
+  let name_chars = text[..name_at].chars().count();
+  let found = search::positions(&text[name_at..], 0, &Pattern::new(&partial));
+  found.into_iter().map(|i| i + name_chars).collect()
+}
+
+/// A typed path, expanded; the folder to complete in and the start of the name typed there.
+fn split(query: &str, home: &Path) -> Option<(PathBuf, PathBuf, String)> {
+  let expanded = expand(query, home)?;
+  Some(match (expanded.parent(), expanded.file_name()) {
+    (Some(parent), Some(name)) if !query.ends_with('/') && query != "~" => {
+      let partial = name.to_string_lossy().into_owned();
+      (expanded.clone(), parent.to_path_buf(), partial)
+    }
+    _ => (expanded.clone(), expanded, String::new()),
+  })
 }
 
 /// "~" and "~/..." are under `home`; other paths must be absolute.
@@ -181,6 +203,19 @@ mod tests {
       candidates(&[("/w/src/deep/inner", 0.0), ("/w/furet/crates/core/src", 0.0)]),
     );
     assert_eq!(strings(ranked), ["/w/furet/crates/core/src", "/w/src/deep/inner"]);
+  }
+
+  #[test]
+  fn positions_follow_the_ranking() {
+    let at = |query: &str, path: &str| positions(query, Path::new(path), Path::new("/home/me"));
+    // Found in the name, not in "/w/ework" above it.
+    assert_eq!(at("wo", "/w/ework/two"), [10, 11]);
+    // Not in the name: across the path.
+    assert_eq!(at("wo", "/home/me/workspace/gpui"), [9, 10]);
+    // A typed path: the partial name only, and nothing for the folder typed in full.
+    assert_eq!(at("~/wo", "/home/me/workspace"), [9, 10]);
+    assert_eq!(at("~/workspace", "/home/me/workspace"), Vec::<usize>::new());
+    assert_eq!(at("", "/home/me"), Vec::<usize>::new());
   }
 
   #[test]

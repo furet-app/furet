@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 use std::thread;
 
-use crate::fuzzy::{self, Pattern};
+use crate::fuzzy::{self, Atom, Pattern};
 
 /// Bonus for an atom found in the name rather than only in the folders above it.
 const NAME_BONUS: i32 = 32;
@@ -329,28 +329,60 @@ fn rank(candidate: &Candidate, pattern: &Pattern) -> Option<i32> {
 
 /// How well `path`, whose name starts at `name_at`, matches every atom; None if one is missing.
 pub(crate) fn score(path: &str, name_at: usize, pattern: &Pattern) -> Option<i32> {
+  let several = pattern.atoms().len() > 1;
+  let mut total = 0;
+  for atom in pattern.atoms() {
+    total += score_atom(path, name_at, atom, several)?.0;
+  }
+  Some(total)
+}
+
+/// The chars of `path` that `score` matched, as indices, in order.
+pub(crate) fn positions(path: &str, name_at: usize, pattern: &Pattern) -> Vec<usize> {
+  let several = pattern.atoms().len() > 1;
+  let name_chars = path[..name_at].chars().count();
+  let mut found: Vec<usize> = pattern
+    .atoms()
+    .iter()
+    .filter_map(|atom| match score_atom(path, name_at, atom, several)? {
+      (_, true) => Some(
+        fuzzy::positions(&path[name_at..], atom)?
+          .into_iter()
+          .map(|i| i + name_chars)
+          .collect(),
+      ),
+      (_, false) => fuzzy::positions(path, atom),
+    })
+    .flatten()
+    .collect();
+  found.sort_unstable();
+  found.dedup();
+  found
+}
+
+/// One atom's score, and whether it matched in the name rather than across the whole path.
+fn score_atom(path: &str, name_at: usize, atom: &Atom, several: bool) -> Option<(i32, bool)> {
   let name = &path[name_at..];
   let stem = match name.rfind('.') {
     Some(dot) if dot > 0 => &name[..dot],
     _ => name,
   };
-  let folders = &path[..name_at];
-  let several = pattern.atoms().len() > 1;
-  let mut total = 0;
-  for atom in pattern.atoms() {
-    let in_name =
-      fuzzy::score(name, atom).map(|score| score + NAME_BONUS + if atom.equals(stem) { EXACT_NAME_BONUS } else { 0 });
-    // With several words, a folder named like one ("furet store") counts like a name that
-    // matches. Alone, the word finds the folder itself, not everything in it.
-    let named_folder = several && folders.split('/').any(|folder| atom.equals(folder));
-    let in_path = if in_name.is_none() || named_folder {
-      fuzzy::score(path, atom).map(|score| score + if named_folder { NAME_BONUS } else { 0 })
-    } else {
-      None
-    };
-    total += in_name.max(in_path)?;
+  let in_name =
+    fuzzy::score(name, atom).map(|score| score + NAME_BONUS + if atom.equals(stem) { EXACT_NAME_BONUS } else { 0 });
+  // With several words, a folder named like one ("furet store") counts like a name that
+  // matches. Alone, the word finds the folder itself, not everything in it.
+  let named_folder = several && path[..name_at].split('/').any(|folder| atom.equals(folder));
+  let in_path = if in_name.is_none() || named_folder {
+    fuzzy::score(path, atom).map(|score| score + if named_folder { NAME_BONUS } else { 0 })
+  } else {
+    None
+  };
+  match (in_name, in_path) {
+    (Some(a), Some(b)) if a > b => Some((a, true)),
+    (_, Some(b)) => Some((b, false)),
+    (Some(a), None) => Some((a, true)),
+    (None, None) => None,
   }
-  Some(total)
 }
 
 fn walk(shared: &Shared) {

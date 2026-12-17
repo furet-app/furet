@@ -148,10 +148,10 @@ struct GoToFolderTests {
     await browser.navigate(to: folder.path)
 
     let (recent, _) = await panel(store, typing: "")
-    #expect(Array(recent.suggestions.prefix(2)) == [folder.path, folder.path + "/projects"])
+    #expect(Array(recent.suggestions.prefix(2).map(\.path)) == [folder.path, folder.path + "/projects"])
 
     let (panel, choices) = await panel(store, typing: "proj")
-    #expect(panel.suggestions.first == folder.path + "/projects")
+    #expect(panel.suggestions.first?.path == folder.path + "/projects")
     panel.go(newTab: false)
     #expect(choices.made == [GoToDestination(folder: folder.path + "/projects")])
   }
@@ -159,7 +159,7 @@ struct GoToFolderTests {
   @Test func completesATypedPath() async throws {
     let folder = try TempFolder(files: [:], folders: ["projects", "photos"])
     let (panel, _) = await panel(try Store.inMemory(), typing: folder.path + "/ph")
-    #expect(panel.suggestions == [folder.path + "/photos"])
+    #expect(panel.suggestions.map(\.path) == [folder.path + "/photos"])
   }
 
   @Test func returnBeforeTheSuggestionsCatchUpWaitsForThem() async throws {

@@ -324,7 +324,8 @@
         panes: tab.panes.count > 1 ? tab.panes.map(\.currentDirectory) : nil,
         activePane: tab.panes.count > 1 ? tab.panes.firstIndex { $0 === browser } : nil,
         goToFolder: panel.map {
-          GoToFolder(query: $0.field.stringValue, suggestions: $0.suggestions, selected: $0.table.selectedRow)
+          GoToFolder(
+            query: $0.field.stringValue, suggestions: $0.suggestions.map(\.path), selected: $0.table.selectedRow)
         }
       )
     }

@@ -141,6 +141,25 @@ pub fn score(text: &str, atom: &Atom) -> Option<i32> {
   }
 }
 
+/// Where one atom matches in `text`: the indices of the chars `score` counted, in order.
+pub fn positions(text: &str, atom: &Atom) -> Option<Vec<usize>> {
+  if text.is_ascii() {
+    if !atom.ascii {
+      return None;
+    }
+    matched(&Ascii(text.as_bytes()), &atom.units)
+  } else {
+    // Combining marks fold to nothing: each folded char keeps its index in `text`.
+    let (chars, indices): (Vec<(u32, Class)>, Vec<usize>) = text
+      .chars()
+      .enumerate()
+      .filter_map(|(index, c)| fold(c).map(|f| ((u32::from(f), char_class(c)), index)))
+      .unzip();
+    let found = matched(&Chars(&chars), &atom.units)?;
+    Some(found.into_iter().map(|i| indices[i]).collect())
+  }
+}
+
 trait Haystack {
   fn len(&self) -> usize;
   fn unit(&self, index: usize) -> u32;
@@ -221,9 +240,10 @@ fn bonus(previous: Class, class: Class) -> i32 {
   }
 }
 
-fn best<H: Haystack>(text: &H, pattern: &[u32]) -> Option<i32> {
+/// The first window holding the pattern in order, shrunk from the left: what gets scored.
+fn window<H: Haystack>(text: &H, pattern: &[u32]) -> Option<(usize, usize)> {
   if pattern.is_empty() {
-    return Some(0);
+    return Some((0, 0));
   }
   // Forward: the first window holding the pattern in order.
   let mut p = 0;
@@ -254,7 +274,22 @@ fn best<H: Haystack>(text: &H, pattern: &[u32]) -> Option<i32> {
       }
     }
   }
+  Some((start, end))
+}
 
+fn matched<H: Haystack>(text: &H, pattern: &[u32]) -> Option<Vec<usize>> {
+  let (start, end) = window(text, pattern)?;
+  let mut found = Vec::with_capacity(pattern.len());
+  for i in start..end {
+    if found.len() < pattern.len() && text.unit(i) == pattern[found.len()] {
+      found.push(i);
+    }
+  }
+  Some(found)
+}
+
+fn best<H: Haystack>(text: &H, pattern: &[u32]) -> Option<i32> {
+  let (start, end) = window(text, pattern)?;
   let (mut score, mut in_gap, mut consecutive, mut first_bonus, mut p) = (0, false, 0, 0, 0);
   // Paths: the text starts like after a delimiter.
   let mut previous = if start > 0 {
@@ -334,6 +369,16 @@ mod tests {
     assert_eq!(fold('ł'), Some('l'));
     assert_eq!(fold('Ž'), Some('z'));
     assert_eq!(fold('ſ'), Some('s'));
+  }
+
+  #[test]
+  fn positions_are_the_chars_scored() {
+    let p = |text: &str, query: &str| positions(text, &Pattern::new(query).atoms()[0]);
+    assert_eq!(p("a/workspace", "wo"), Some(vec![2, 3]));
+    // The shortest window: "src" in "s/src" is the second one.
+    assert_eq!(p("s/src", "src"), Some(vec![2, 3, 4]));
+    assert_eq!(p("Re\u{301}sume\u{301}", "rsm"), Some(vec![0, 3, 5]));
+    assert_eq!(p("abc", "x"), None);
   }
 
   #[test]
