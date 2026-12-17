@@ -103,6 +103,8 @@ final class BrowserController: NSViewController {
   var openInNewTab: ((String) -> Void)?
   /// Go to Folder, while it shows.
   var goToFolderPanel: GoToFolderController?
+  /// Rename's sheet for several items, while it shows.
+  var batchRename: BatchRenameController?
   /// The pane the window's title, toolbar and sidebar follow: the one of two panes in use.
   /// The other one's path bar fades.
   var isActive = true {

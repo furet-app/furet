@@ -107,6 +107,18 @@ struct FileOperationsTests {
     #expect(exists("c.txt"))
   }
 
+  @Test func renamingSeveralItemsSwapsNamesAndUndoesInOneStep() async throws {
+    let paths = [folder.path + "/a.txt", folder.path + "/b.txt"]
+    let renamed = await operations.renameAll(paths, to: ["b.txt", "a.txt"])
+    #expect(renamed == paths.reversed())
+    #expect(try FileManager.default.attributesOfItem(atPath: folder.path + "/a.txt")[.size] as? Int == 1)
+
+    undo.undo()
+    #expect(try FileManager.default.attributesOfItem(atPath: folder.path + "/a.txt")[.size] as? Int == 3)
+    undo.redo()
+    #expect(try FileManager.default.attributesOfItem(atPath: folder.path + "/a.txt")[.size] as? Int == 1)
+  }
+
   @Test func renameOntoATakenNameFails() async throws {
     let renamed = await operations.rename(folder.path + "/a.txt", to: "b.txt")
     #expect(renamed == nil)

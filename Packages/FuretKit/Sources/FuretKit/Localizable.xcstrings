@@ -221,12 +221,32 @@
         }
       }
     },
+    "Add Text": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter du texte"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Précédent"
+          }
+        }
+      }
+    },
+    "Batch rename": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommage par lot"
           }
         }
       }
@@ -491,6 +511,26 @@
         }
       }
     },
+    "Find": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher"
+          }
+        }
+      }
+    },
+    "Find:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher :"
+          }
+        }
+      }
+    },
     "Find…": {
       "localizations": {
         "fr": {
@@ -517,6 +557,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taille des dossiers"
+          }
+        }
+      }
+    },
+    "Format": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format"
           }
         }
       }
@@ -761,12 +811,32 @@
         }
       }
     },
+    "Name:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom :"
+          }
+        }
+      }
+    },
     "New Folder": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Nouveau dossier"
+          }
+        }
+      }
+    },
+    "New Name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau nom"
           }
         }
       }
@@ -831,6 +901,16 @@
         }
       }
     },
+    "Pad numbers with zeros": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compléter les numéros par des zéros"
+          }
+        }
+      }
+    },
     "Paste": {
       "localizations": {
         "fr": {
@@ -881,12 +961,52 @@
         }
       }
     },
+    "Rename %lld Items…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer %lld éléments…"
+          }
+        }
+      }
+    },
+    "Rename many items at once: replace text, add some, or number them, with every new name shown first.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommez plusieurs éléments d'un coup : remplacez du texte, ajoutez-en ou numérotez-les, en voyant chaque nouveau nom avant."
+          }
+        }
+      }
+    },
     "Renew for %@": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Renouveler pour %@"
+          }
+        }
+      }
+    },
+    "Replace Text": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer du texte"
+          }
+        }
+      }
+    },
+    "Replace with:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer par :"
           }
         }
       }
@@ -1031,12 +1151,72 @@
         }
       }
     },
+    "Some items would get the same name.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plusieurs éléments auraient le même nom."
+          }
+        }
+      }
+    },
+    "Some new names are already taken.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains nouveaux noms sont déjà pris."
+          }
+        }
+      }
+    },
+    "Some new names aren't allowed.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains nouveaux noms ne sont pas autorisés."
+          }
+        }
+      }
+    },
     "Sort By": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Trier par"
+          }
+        }
+      }
+    },
+    "Start numbers at:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commencer à :"
+          }
+        }
+      }
+    },
+    "Text": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte"
+          }
+        }
+      }
+    },
+    "Text:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte :"
           }
         }
       }
@@ -1217,6 +1397,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Réduire/agrandir"
+          }
+        }
+      }
+    },
+    "after name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "après le nom"
+          }
+        }
+      }
+    },
+    "before name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "avant le nom"
           }
         }
       }

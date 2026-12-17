@@ -172,7 +172,7 @@ fn symlink(target: &Path, link: &Path) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
   use std::os::unix::fs::MetadataExt;
   match (a.symlink_metadata(), b.symlink_metadata()) {
     (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
@@ -181,7 +181,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
   a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
@@ -199,7 +199,7 @@ fn check_not_inside(source: &Path, into: &Path) -> io::Result<()> {
   Ok(())
 }
 
-fn check_name(name: &str) -> io::Result<()> {
+pub(crate) fn check_name(name: &str) -> io::Result<()> {
   if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) || name.len() > 255 {
     return Err(invalid("this name is not allowed"));
   }

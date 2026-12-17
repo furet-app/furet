@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use furet_core::{
-  Entry, EntryKind, ListOptions, Sort, SortDirection, SortKey as CoreSortKey, folder_sizes, jump, license, ops, search,
-  size, store,
+  Entry, EntryKind, ListOptions, Sort, SortDirection, SortKey as CoreSortKey, batch_rename, folder_sizes, jump,
+  license, ops, search, size, store,
 };
 
 uniffi::setup_scaffolding!();
@@ -791,6 +791,78 @@ pub fn available_path(dir: String, name: String) -> String {
 }
 
 /// Creates "untitled folder" (numbered if taken) in `dir` and returns its path.
+/// How Rename names several items (Furet Pro).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum RenameRule {
+  Replace {
+    find: String,
+    with: String,
+  },
+  Add {
+    text: String,
+    before: bool,
+  },
+  Format {
+    name: String,
+    start: u32,
+    pad: bool,
+    before: bool,
+  },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RenameProblem {
+  Invalid,
+  Duplicate,
+  Taken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RenamePreview {
+  pub names: Vec<String>,
+  /// One per item: why its new name can't be used, if it can't.
+  pub problems: Vec<Option<RenameProblem>>,
+}
+
+#[uniffi::export]
+pub fn preview_renames(paths: Vec<String>, rule: RenameRule) -> RenamePreview {
+  let paths = self::paths(paths);
+  let rule = match rule {
+    RenameRule::Replace { find, with } => batch_rename::Rule::Replace { find, with },
+    RenameRule::Add { text, before } => batch_rename::Rule::Add { text, before },
+    RenameRule::Format {
+      name,
+      start,
+      pad,
+      before,
+    } => batch_rename::Rule::Format {
+      name,
+      start,
+      pad,
+      before,
+    },
+  };
+  let names = batch_rename::new_names(&paths, &rule);
+  let problems = batch_rename::problems(&paths, &names)
+    .into_iter()
+    .map(|problem| {
+      problem.map(|problem| match problem {
+        batch_rename::Problem::Invalid => RenameProblem::Invalid,
+        batch_rename::Problem::Duplicate => RenameProblem::Duplicate,
+        batch_rename::Problem::Taken => RenameProblem::Taken,
+      })
+    })
+    .collect();
+  RenamePreview { names, problems }
+}
+
+/// Renames all the items or none; returns their new paths.
+#[uniffi::export]
+pub fn rename_items(paths: Vec<String>, names: Vec<String>) -> Result<Vec<String>, FuretError> {
+  let renamed = batch_rename::rename_all(&self::paths(paths), &names)?;
+  Ok(renamed.iter().map(|path| string(path)).collect())
+}
+
 #[uniffi::export]
 pub fn create_folder(dir: String) -> Result<String, FuretError> {
   Ok(string(&ops::create_folder(Path::new(&dir))?))

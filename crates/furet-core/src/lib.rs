@@ -1,6 +1,7 @@
 //! Furet's UI-free core: directory listing, sorting, file operations, fuzzy search, Go to Folder,
 //! folder sizes, Furet Pro's license rules and what is remembered between launches. Shared by every platform's UI.
 
+pub mod batch_rename;
 pub mod folder_sizes;
 pub mod fuzzy;
 pub mod jump;

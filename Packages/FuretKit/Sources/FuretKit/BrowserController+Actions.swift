@@ -101,10 +101,25 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     )
   }
 
+  /// Edits the name in place; with several items, opens the batch rename sheet (Furet Pro).
   @objc func renameSelection(_ sender: Any?) {
     let paths = targets(sender)
-    guard paths.count == 1 else { return }
-    beginRename(paths[0])
+    if paths.count > 1 {
+      beginBatchRename(paths)
+    } else if paths.count == 1 {
+      beginRename(paths[0])
+    }
+  }
+
+  func beginBatchRename(_ paths: [String]) {
+    guard let pro, pro.unlock(.batchRename), let window = view.window else { return }
+    let sheet = BatchRenameController(paths: paths) { [weak self] names in
+      guard let self else { return }
+      Task { await self.operations.renameAll(paths, to: names) }
+    }
+    batchRename = sheet
+    guard let sheetWindow = sheet.window else { return }
+    window.beginSheet(sheetWindow) { [weak self] _ in self?.batchRename = nil }
   }
 
   @objc func duplicateSelection(_ sender: Any?) {
@@ -299,7 +314,10 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       #selector(quickLook(_:)):
       return count > 0
     case #selector(renameSelection(_:)):
-      return count == 1
+      menuItem?.title =
+        count > 1
+        ? String(localized: "Rename \(count) Items…", bundle: .module) : String(localized: "Rename", bundle: .module)
+      return count > 0
     case #selector(copyToOtherPane(_:)), #selector(moveToOtherPane(_:)):
       return count > 0 && otherPane() != nil
     case #selector(getInfo(_:)):
@@ -381,7 +399,11 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     menu.addItem(.separator())
     add(String(localized: "Get Info", bundle: .module), #selector(getInfo(_:)))
     add(String(localized: "Quick Look", bundle: .module), #selector(quickLook(_:)))
-    if paths.count == 1 { add(String(localized: "Rename", bundle: .module), #selector(renameSelection(_:))) }
+    add(
+      paths.count > 1
+        ? String(localized: "Rename \(paths.count) Items…", bundle: .module)
+        : String(localized: "Rename", bundle: .module),
+      #selector(renameSelection(_:)))
     if canCompress(paths) { add(String(localized: "Compress", bundle: .module), #selector(compress(_:))) }
     add(String(localized: "Duplicate", bundle: .module), #selector(duplicateSelection(_:)))
     add(String(localized: "Make Alias", bundle: .module), #selector(makeAlias(_:)))

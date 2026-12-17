@@ -78,6 +78,7 @@
       menu <title|action>    runs a menu item, by its title or its action ("newWindowForTab:")
       press <name>           clicks the first button of the front window whose identifier, accessibility
                              label or title is <name> ("Eject “Disk”"), like a click
+      pick <item>            chooses <item> in the front window's pop-up button that has it
       key <combo>            sends a key: cmd+t, cmd+shift+g, down, return, escape, tab, space, delete
       type <text>            types text where the focus is
       wait [seconds]         until reloads and searches settle (default 5)
@@ -147,6 +148,8 @@
         return try performMenuItem(argument)
       case "press":
         return try press(argument)
+      case "pick":
+        return try pick(argument)
       case "key":
         try sendKey(argument)
         return "ok"
@@ -330,6 +333,22 @@
         throw ControlError(description: "no button \(name) in the front window")
       }
       button.performClick(nil)
+      return "ok"
+    }
+
+    private func pick(_ title: String) throws -> String {
+      func find(in view: NSView) -> NSPopUpButton? {
+        if let popup = view as? NSPopUpButton, !popup.isHiddenOrHasHiddenAncestor, popup.itemTitles.contains(title) {
+          return popup
+        }
+        return view.subviews.lazy.compactMap(find(in:)).first
+      }
+      let window = try NSApp.orderedWindows.first(where: \.isVisible) ?? currentTab().window
+      guard let root = window?.contentView, let popup = find(in: root) else {
+        throw ControlError(description: "no pop-up button with \(title) in the front window")
+      }
+      popup.selectItem(withTitle: title)
+      if let action = popup.action { NSApp.sendAction(action, to: popup.target, from: popup) }
       return "ok"
     }
 

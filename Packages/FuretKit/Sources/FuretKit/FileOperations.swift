@@ -10,6 +10,7 @@ struct OperationError: LocalizedError {
 enum FileStep: Equatable {
   case move(from: String, to: String)
   case rename(path: String, to: String)
+  case renameAll(paths: [String], to: [String])
   case trash(path: String)
 }
 
@@ -79,6 +80,24 @@ final class FileOperations {
         action: String(localized: "Rename", bundle: .module)
       )
       didChange([renamed])
+      return renamed
+    case .failure(let error):
+      didFail(Self.message(error))
+      return nil
+    }
+  }
+
+  /// Renames all the items or none, undone in one step.
+  @discardableResult
+  func renameAll(_ paths: [String], to names: [String]) async -> [String]? {
+    let result = await Task.detached { Result { try renameItems(paths: paths, names: names) } }.value
+    switch result {
+    case .success(let renamed):
+      register(
+        [.renameAll(paths: renamed, to: paths.map { ($0 as NSString).lastPathComponent })],
+        action: String(localized: "Rename", bundle: .module)
+      )
+      didChange(renamed)
       return renamed
     case .failure(let error):
       didFail(Self.message(error))
@@ -227,6 +246,9 @@ final class FileOperations {
     case .rename(let path, let name):
       let renamed = try renameItem(path: path, newName: name)
       return (.rename(path: renamed, to: (path as NSString).lastPathComponent), renamed)
+    case .renameAll(let paths, let names):
+      let renamed = try renameItems(paths: paths, names: names)
+      return (.renameAll(paths: renamed, to: paths.map { ($0 as NSString).lastPathComponent }), renamed.first)
     case .trash(let path):
       let landed = try trashItem(URL(fileURLWithPath: path))
       return (.move(from: landed.path, to: path), nil)
