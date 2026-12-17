@@ -1,17 +1,18 @@
 //! What Furet remembers between launches, in one SQLite file: each folder's sort and the
-//! default for folders never sorted, the folders visited (for Go to Folder) and the open
-//! windows and tabs. A folder sorted like the default stores nothing, so it follows the default
+//! default for folders never sorted, the folders visited (for Go to Folder), the open
+//! windows and tabs, and Furet Pro's trial days and license. A folder sorted like the default stores nothing, so it follows the default
 //! when that changes.
 
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::license::{License, TRIAL_DAYS};
 use crate::{Sort, SortDirection, SortKey};
 
 pub use rusqlite::Error;
 
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 /// Visited folders kept; the least recent go first.
 const MAX_VISITS: i64 = 2000;
 
@@ -87,6 +88,20 @@ impl Store {
            path TEXT NOT NULL,
            PRIMARY KEY (window, position)
          ) WITHOUT ROWID;
+         COMMIT;",
+      )?;
+    }
+    if version < 3 {
+      conn.execute_batch(
+        "BEGIN;
+         CREATE TABLE trial_day (day TEXT PRIMARY KEY) WITHOUT ROWID;
+         CREATE TABLE license (
+           id INTEGER PRIMARY KEY CHECK (id = 1),
+           key TEXT NOT NULL,
+           activation TEXT NOT NULL,
+           purchased INTEGER NOT NULL,
+           validated INTEGER NOT NULL
+         );
          COMMIT;",
       )?;
     }
@@ -232,6 +247,64 @@ impl Store {
   }
 }
 
+impl Store {
+  /// Days of use since the trial started, `today` included once it was recorded.
+  pub fn trial_days(&self) -> Result<u32, Error> {
+    self
+      .conn
+      .query_row("SELECT count(*) FROM trial_day", [], |row| row.get(0))
+  }
+
+  /// Starts the trial on `today`, a local date such as "2026-12-17"; nothing if it started.
+  pub fn start_trial(&self, today: &str) -> Result<(), Error> {
+    if self.trial_days()? == 0 {
+      self.conn.execute("INSERT INTO trial_day (day) VALUES (?1)", [today])?;
+    }
+    Ok(())
+  }
+
+  /// Counts `today` as a day of use while the trial runs.
+  pub fn record_use(&self, today: &str) -> Result<(), Error> {
+    let days = self.trial_days()?;
+    if days > 0 && days <= TRIAL_DAYS {
+      self
+        .conn
+        .execute("INSERT OR IGNORE INTO trial_day (day) VALUES (?1)", [today])?;
+    }
+    Ok(())
+  }
+
+  pub fn license(&self) -> Result<Option<License>, Error> {
+    self
+      .conn
+      .query_row(
+        "SELECT key, activation, purchased, validated FROM license WHERE id = 1",
+        [],
+        |row| {
+          Ok(License {
+            key: row.get(0)?,
+            activation: row.get(1)?,
+            purchased: row.get(2)?,
+            validated: row.get(3)?,
+          })
+        },
+      )
+      .optional()
+  }
+
+  /// Replaces the license, or forgets it (deactivated, refunded).
+  pub fn set_license(&self, license: Option<&License>) -> Result<(), Error> {
+    self.conn.execute("DELETE FROM license", [])?;
+    if let Some(license) = license {
+      self.conn.execute(
+        "INSERT INTO license (id, key, activation, purchased, validated) VALUES (1, ?1, ?2, ?3, ?4)",
+        params![license.key, license.activation, license.purchased, license.validated],
+      )?;
+    }
+    Ok(())
+  }
+}
+
 /// "/a/b/" and "/a/b" are one folder.
 fn normalize(dir: &Path) -> String {
   let path = dir.to_string_lossy();
@@ -273,6 +346,39 @@ fn decode(value: &str) -> Option<Sort> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn counts_each_day_of_use_once_while_the_trial_runs() {
+    let store = Store::in_memory().unwrap();
+    store.record_use("2026-12-17").unwrap();
+    assert_eq!(store.trial_days().unwrap(), 0);
+    store.start_trial("2026-12-17").unwrap();
+    store.start_trial("2026-12-18").unwrap();
+    store.record_use("2026-12-17").unwrap();
+    store.record_use("2026-12-20").unwrap();
+    assert_eq!(store.trial_days().unwrap(), 2);
+    for day in 1..=20 {
+      store.record_use(&format!("2027-01-{day:02}")).unwrap();
+    }
+    assert_eq!(store.trial_days().unwrap(), TRIAL_DAYS + 1);
+  }
+
+  #[test]
+  fn keeps_one_license() {
+    let store = Store::in_memory().unwrap();
+    assert_eq!(store.license().unwrap(), None);
+    let license = License {
+      key: "FURET-1".into(),
+      activation: "a".into(),
+      purchased: 10,
+      validated: 20,
+    };
+    store.set_license(Some(&license)).unwrap();
+    store.set_license(Some(&license)).unwrap();
+    assert_eq!(store.license().unwrap(), Some(license));
+    store.set_license(None).unwrap();
+    assert_eq!(store.license().unwrap(), None);
+  }
 
   fn by(key: SortKey, ascending: bool) -> Sort {
     Sort::by(key, ascending)

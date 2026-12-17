@@ -16,6 +16,8 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "2"
+    # The day scripts/release.sh builds a release: a license covers the releases of its first year.
+    FURET_RELEASE_DATE: ""
 
 packages:
   FuretKit:

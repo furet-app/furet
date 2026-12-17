@@ -51,6 +51,16 @@
         }
       }
     },
+    "%@, once. One year of updates, on every Mac you use.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, une seule fois. Un an de mises à jour, sur tous vos Mac."
+          }
+        }
+      }
+    },
     "%lld items": {
       "localizations": {
         "en": {
@@ -201,12 +211,32 @@
         }
       }
     },
+    "Activate": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Précédent"
+          }
+        }
+      }
+    },
+    "Buy for %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acheter pour %@"
           }
         }
       }
@@ -227,6 +257,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Calcul en cours… %@ éléments pour l’instant"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler"
           }
         }
       }
@@ -331,6 +371,16 @@
         }
       }
     },
+    "Deactivate on This Mac": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactiver sur ce Mac"
+          }
+        }
+      }
+    },
     "Document": {
       "localizations": {
         "fr": {
@@ -401,6 +451,16 @@
         }
       }
     },
+    "Enter License Key…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisir une clé de licence…"
+          }
+        }
+      }
+    },
     "Favorites": {
       "localizations": {
         "fr": {
@@ -441,12 +501,52 @@
         }
       }
     },
+    "Folder sizes": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille des dossiers"
+          }
+        }
+      }
+    },
     "Forward": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Suivant"
+          }
+        }
+      }
+    },
+    "Furet Pro": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furet Pro"
+          }
+        }
+      }
+    },
+    "Furet Pro can't be activated in this version.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furet Pro ne peut pas être activé dans cette version."
+          }
+        }
+      }
+    },
+    "Furet Pro…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furet Pro…"
           }
         }
       }
@@ -537,6 +637,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Type :"
+          }
+        }
+      }
+    },
+    "License key": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé de licence"
+          }
+        }
+      }
+    },
+    "Licensed. Includes the updates released until %@.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sous licence. Inclut les mises à jour publiées jusqu'au %@."
           }
         }
       }
@@ -741,6 +861,16 @@
         }
       }
     },
+    "Renew for %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renouveler pour %@"
+          }
+        }
+      }
+    },
     "Reveal in Finder": {
       "localizations": {
         "fr": {
@@ -757,6 +887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher dans « %@ »"
+          }
+        }
+      }
+    },
+    "See how much each folder holds right in the list, and sort by it.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voyez la taille de chaque dossier directement dans la liste, et triez par taille."
           }
         }
       }
@@ -871,6 +1011,66 @@
         }
       }
     },
+    "This license key is for another product.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette clé de licence est celle d'un autre produit."
+          }
+        }
+      }
+    },
+    "This license key isn't valid.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette clé de licence n'est pas valide."
+          }
+        }
+      }
+    },
+    "Trial: %lld days left.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai : %lld jours restants."
+          }
+        }
+      }
+    },
+    "Trial: last day.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai : dernier jour."
+          }
+        }
+      }
+    },
+    "Try Free for %lld Days": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essayer gratuitement %lld jours"
+          }
+        }
+      }
+    },
+    "Try every Pro feature free for %lld days of use.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essayez toutes les fonctions Pro gratuitement pendant %lld jours d'utilisation."
+          }
+        }
+      }
+    },
     "Undo": {
       "localizations": {
         "fr": {
@@ -927,6 +1127,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fenêtre"
+          }
+        }
+      }
+    },
+    "Your license includes the updates released until %@. This version came out later: renew to use Pro in it, or keep an earlier version.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre licence inclut les mises à jour publiées jusqu'au %@. Cette version est sortie après : renouvelez pour y utiliser Pro, ou gardez une version antérieure."
+          }
+        }
+      }
+    },
+    "Your trial is over. Buy Furet Pro to keep its features.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre essai est terminé. Achetez Furet Pro pour garder ses fonctions."
           }
         }
       }

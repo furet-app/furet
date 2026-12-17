@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, jump, ops, search, size, store};
+use furet_core::{Entry, EntryKind, ListOptions, Sort, SortDirection, jump, license, ops, search, size, store};
 
 uniffi::setup_scaffolding!();
 
@@ -431,8 +431,42 @@ pub struct SessionWindow {
   pub selected: u32,
 }
 
+/// Where Furet Pro stands on this computer. Times are seconds since the Unix epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ProStatus {
+  /// The trial never started.
+  Free,
+  /// `days_left` counts today.
+  Trial {
+    days_left: u32,
+  },
+  TrialOver,
+  Licensed {
+    updates_until: i64,
+  },
+  /// The license was bought more than a year before this version came out.
+  UpdatesExpired {
+    updates_until: i64,
+  },
+}
+
+/// A license activated on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LicenseRecord {
+  pub key: String,
+  pub activation: String,
+  pub purchased: i64,
+  pub validated: i64,
+}
+
+/// Days of use the trial lasts.
+#[uniffi::export]
+pub fn trial_length() -> u32 {
+  license::TRIAL_DAYS
+}
+
 /// What Furet remembers between launches: each folder's sort and the default one, the folders
-/// visited and the open windows.
+/// visited, the open windows, and Furet Pro's trial and license.
 #[derive(uniffi::Object)]
 pub struct Store(Mutex<store::Store>);
 
@@ -536,6 +570,54 @@ impl Store {
         })
         .collect(),
     )
+  }
+
+  /// `released` is this version's release date, unknown in development builds.
+  pub fn pro_status(&self, released: Option<i64>) -> Result<ProStatus, FuretError> {
+    let store = self.lock();
+    let license = store.license()?;
+    Ok(match license::status(license.as_ref(), store.trial_days()?, released) {
+      license::Status::Free => ProStatus::Free,
+      license::Status::Trial { days_left } => ProStatus::Trial { days_left },
+      license::Status::TrialOver => ProStatus::TrialOver,
+      license::Status::Licensed { updates_until } => ProStatus::Licensed { updates_until },
+      license::Status::UpdatesExpired { updates_until } => ProStatus::UpdatesExpired { updates_until },
+    })
+  }
+
+  /// Starts the trial on `today`, a local date such as "2026-12-17".
+  pub fn start_trial(&self, today: String) -> Result<(), FuretError> {
+    Ok(self.lock().start_trial(&today)?)
+  }
+
+  /// Furet was used on `today`: one more day of the trial, if it runs.
+  pub fn record_use(&self, today: String) -> Result<(), FuretError> {
+    Ok(self.lock().record_use(&today)?)
+  }
+
+  pub fn license(&self) -> Result<Option<LicenseRecord>, FuretError> {
+    Ok(self.lock().license()?.map(|l| LicenseRecord {
+      key: l.key,
+      activation: l.activation,
+      purchased: l.purchased,
+      validated: l.validated,
+    }))
+  }
+
+  /// Replaces the license, or forgets it.
+  pub fn set_license(&self, license: Option<LicenseRecord>) -> Result<(), FuretError> {
+    let license = license.map(|l| license::License {
+      key: l.key,
+      activation: l.activation,
+      purchased: l.purchased,
+      validated: l.validated,
+    });
+    Ok(self.lock().set_license(license.as_ref())?)
+  }
+
+  /// The license was last confirmed by the seller long enough ago to check it again.
+  pub fn license_needs_validation(&self, now: i64) -> bool {
+    matches!(self.lock().license(), Ok(Some(license)) if license.needs_validation(now))
   }
 
   pub fn save_session(&self, windows: Vec<SessionWindow>) -> Result<(), FuretError> {
@@ -876,6 +958,24 @@ mod tests {
       store.jump(format!("{root}/z"), None, vec![], "/".into(), 5),
       [format!("{root}/zdir")]
     );
+  }
+
+  #[test]
+  fn pro_status_follows_the_trial_and_the_license() {
+    let store = Store::in_memory().unwrap();
+    assert_eq!(store.pro_status(None).unwrap(), ProStatus::Free);
+    store.start_trial("2026-12-17".into()).unwrap();
+    assert_eq!(store.pro_status(None).unwrap(), ProStatus::Trial { days_left: 14 });
+    let license = LicenseRecord {
+      key: "FURET-1".into(),
+      activation: "a".into(),
+      purchased: 0,
+      validated: 0,
+    };
+    store.set_license(Some(license.clone())).unwrap();
+    assert_eq!(store.license().unwrap(), Some(license));
+    assert!(matches!(store.pro_status(Some(1)).unwrap(), ProStatus::Licensed { .. }));
+    assert!(store.license_needs_validation(7 * 24 * 3600));
   }
 
   #[test]

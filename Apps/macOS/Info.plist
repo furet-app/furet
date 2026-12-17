@@ -8,5 +8,7 @@
 	<string>93shM2UbA7HOrlBSehqTarZl3u+0i9ZhWk0SgLMbPhM=</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
+	<key>FuretReleaseDate</key>
+	<string>$(FURET_RELEASE_DATE)</string>
 </dict>
 </plist>

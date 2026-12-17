@@ -39,7 +39,7 @@ xcodegen generate --quiet
 echo "==> Archive"
 xcodebuild -project Furet.xcodeproj -scheme Furet -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath build/DerivedData -archivePath "$out/Furet.xcarchive" -allowProvisioningUpdates \
-  archive | xcbeautify --quiet
+  FURET_RELEASE_DATE="$(date -u +%F)" archive | xcbeautify --quiet
 
 cat >"$out/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

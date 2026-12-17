@@ -7,6 +7,7 @@ public enum MainMenu {
 
     let app = submenu(of: bar, "Furet")
     app.addItem(item("About Furet", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+    app.addItem(item("Furet Pro…", #selector(AppController.showPro(_:))))
     if let checkForUpdates {
       let updates = item("Check for Updates…", checkForUpdates.action)
       updates.target = checkForUpdates.target

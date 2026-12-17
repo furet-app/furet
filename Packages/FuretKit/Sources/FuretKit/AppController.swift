@@ -5,6 +5,7 @@ import FuretCore
 public final class AppController: NSObject, NSApplicationDelegate {
   let options: LaunchOptions
   let store: Store
+  let pro: ProController
   private(set) var windows: [BrowserWindowController] = []
   private var savePending = false
   /// Quitting: windows closing now must not empty the saved session.
@@ -22,6 +23,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   init(options: LaunchOptions, store: Store) {
     self.options = options
     self.store = store
+    pro = ProController(store: store)
     super.init()
   }
 
@@ -32,6 +34,18 @@ public final class AppController: NSObject, NSApplicationDelegate {
     #endif
     launch()
     NSApp.activate()
+    pro.recordUse()
+    Task { await pro.validateIfNeeded() }
+  }
+
+  /// A Mac left on with Furet open counts one day of the trial each day it is used.
+  public func applicationDidBecomeActive(_ notification: Notification) {
+    pro.recordUse()
+  }
+
+  /// Furet > Furet Pro…
+  @objc public func showPro(_ sender: Any?) {
+    ProWindowController.show(pro)
   }
 
   public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

@@ -32,6 +32,8 @@ Check every UI change in the running app, not only in unit tests:
 
 `scripts/release.sh` builds the version in `project.yml`: bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (what Sparkle compares) for every release. It notarizes and staples the app and its DMG, writes the appcast and leaves everything in `build/release/<version>`; `--publish` creates the GitHub release `v<version>` from a clean, pushed `HEAD`. It needs the notarytool profile `furet-notary` and the Sparkle EdDSA key `furet` in the keychain. Installed apps read `releases/latest/download/appcast.xml` of `furet-app/furet`.
 
+Furet Pro is sold through Polar: its license-key API is public, so the app holds no token, only the organization, benefit and checkout link in `Polar.swift` (Polar's sandbox in Debug builds). `release.sh` stamps the release date in `Info.plist` (`FuretReleaseDate`): a license unlocks Pro in the versions released within a year of its purchase.
+
 ## Launch environment
 
 - `FURET_DIR=<dir>`: opens only that folder instead of the windows of last time.
