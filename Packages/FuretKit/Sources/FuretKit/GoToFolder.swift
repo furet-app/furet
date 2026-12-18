@@ -7,7 +7,7 @@ struct GoToDestination: Equatable {
   var file: String?
 }
 
-/// Go to Folder (⇧⌘G): a field over the window that suggests folders as you type, the most
+/// Go to Folder (⌘P or ⇧⌘G): a field over the window that suggests folders as you type, the most
 /// visited first, and completes typed paths ("/", "~"). Return goes to the selected folder,
 /// ⌘Return opens it in a new tab, Tab completes it, Escape closes.
 final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate, NSTableViewDataSource,

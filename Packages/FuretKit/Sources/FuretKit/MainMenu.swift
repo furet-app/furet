@@ -97,6 +97,11 @@ public enum MainMenu {
     go.addItem(item("Open Selection", #selector(BrowserController.openSelection(_:)), arrow(NSDownArrowFunctionKey)))
     go.addItem(.separator())
     go.addItem(item("Go to Folder…", #selector(BrowserController.goToFolder(_:)), "g", [.command, .shift]))
+    // ⌘P too, as editors open a file by name: hidden, so the menu shows Finder's shortcut once.
+    let quickOpen = item("Go to Folder…", #selector(BrowserController.goToFolder(_:)), "p")
+    quickOpen.isHidden = true
+    quickOpen.allowsKeyEquivalentWhenHidden = true
+    go.addItem(quickOpen)
     go.addItem(.separator())
     let shortcuts: [Place: (String, NSEvent.ModifierFlags)] = [
       .home: ("h", [.command, .shift]),
