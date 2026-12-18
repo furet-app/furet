@@ -1,0 +1,46 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "mode": "full",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "rangeStrategy": "bump",
+  "minimumReleaseAge": "3 days",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 10,
+  "platformAutomerge": true,
+  "postUpdateOptions": ["pnpmDedupe"],
+  "lockFileMaintenance": { "enabled": true, "automerge": true },
+  "customManagers": [
+    {
+      "description": "Sparkle is a Swift package of the XcodeGen project, which Renovate does not read",
+      "customType": "regex",
+      "managerFilePatterns": ["/^project\\.yml$/"],
+      "matchStrings": ["url: https://github\\.com/sparkle-project/Sparkle\\s+from: \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "sparkle-project/Sparkle",
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "automerge": true
+    },
+    {
+      "description": "Sparkle installs updates in users' apps: check a new version by hand, with a release build",
+      "matchPackageNames": ["sparkle-project/Sparkle"],
+      "automerge": false
+    },
+    {
+      "description": "The official node image comes out hours after a Node release, so its update lands after the .node-version one, on the same branch and title, and Renovate refuses to automerge a title it already automerged. Its own group gives it its own branch and title",
+      "groupName": "node Docker image",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["node"]
+    }
+  ]
+}
