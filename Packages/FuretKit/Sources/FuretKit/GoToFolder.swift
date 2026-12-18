@@ -101,6 +101,8 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     scrollView.documentView = table
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = false
+    // The panel fits every suggestion: nothing to scroll, not even a bounce.
+    scrollView.verticalScrollElasticity = .none
     scrollView.automaticallyAdjustsContentInsets = false
     scrollView.contentInsets = NSEdgeInsets(top: Self.listInset, left: 0, bottom: Self.listInset, right: 0)
     separator.boxType = .separator
@@ -124,7 +126,8 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
       separator.topAnchor.constraint(equalTo: background.topAnchor, constant: Self.fieldHeight),
       scrollView.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 8),
       scrollView.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
-      scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor),
+      // Under the field: the separator lies over the space above the first row.
+      scrollView.topAnchor.constraint(equalTo: background.topAnchor, constant: Self.fieldHeight),
       scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
       message.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 20),
       message.trailingAnchor.constraint(lessThanOrEqualTo: background.trailingAnchor, constant: -20),
@@ -221,7 +224,7 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     if !found.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     message.stringValue = found.isEmpty ? Self.emptyMessage(for: query) : ""
     resize()
-    reveal(0)
+    scrollToTop()
     if let newTab = pendingGo {
       pendingGo = nil
       go(newTab: newTab)
@@ -273,12 +276,10 @@ final class GoToFolderController: NSWindowController, NSWindowDelegate, NSTextFi
     guard !suggestions.isEmpty else { return }
     let row = min(max(table.selectedRow + step, 0), suggestions.count - 1)
     table.selectRowIndexes([row], byExtendingSelection: false)
-    reveal(row)
   }
 
-  /// Scrolls to `row`; the first one with the space above it.
-  private func reveal(_ row: Int) {
-    guard row == 0 else { return table.scrollRowToVisible(row) }
+  /// Shows the space above the first row, which a reload scrolls away.
+  private func scrollToTop() {
     scrollView.contentView.scroll(to: NSPoint(x: 0, y: -Self.listInset))
     scrollView.reflectScrolledClipView(scrollView.contentView)
   }
