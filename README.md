@@ -39,7 +39,7 @@ Spotlight searches the whole Mac. Furet searches the folder in front of you and 
 - **One sort per folder**: Downloads by date, projects by name, remembered for good, with a default for the folders you never sorted.
 - **Folders open in the list**: the arrow next to a folder shows what it holds without leaving the one you are in.
 - **Go to Folder learns where you go**: ⇧⌘G, type part of a name, the folders you open most come first.
-- **What you expect from your Mac**: tabs, Quick Look, Get Info, drag and drop, Compress, Share, Eject, and undo for file operations.
+- **What you expect from your Mac**: tabs, Quick Look and a preview of the selection at the side, Get Info, drag and drop, Compress, Share, Eject, and undo for file operations.
 
 **Furet Pro** adds folder sizes in the list, two panes side by side, batch rename and search inside files.
 

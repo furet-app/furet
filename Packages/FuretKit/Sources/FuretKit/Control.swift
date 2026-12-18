@@ -260,6 +260,8 @@
       /// With two panes: each one's folder, and the one in use (the others fields describe it).
       var panes: [String]?
       var activePane: Int?
+      /// What the preview at the side shows, while it shows.
+      var preview: [String]?
       var goToFolder: GoToFolder?
     }
 
@@ -323,6 +325,7 @@
         status: browser.statusLabel.stringValue,
         panes: tab.panes.count > 1 ? tab.panes.map(\.currentDirectory) : nil,
         activePane: tab.panes.count > 1 ? tab.panes.firstIndex { $0 === browser } : nil,
+        preview: tab.showsPreview ? tab.preview.shown : nil,
         goToFolder: panel.map {
           GoToFolder(
             query: $0.field.stringValue, suggestions: $0.suggestions.map(\.path), selected: $0.table.selectedRow)

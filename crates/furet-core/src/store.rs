@@ -131,20 +131,35 @@ impl Store {
 
   /// Whether the list shows what each folder holds (Furet Pro).
   pub fn shows_folder_sizes(&self) -> Result<bool, Error> {
+    self.flag("folder_sizes")
+  }
+
+  pub fn set_shows_folder_sizes(&self, shows: bool) -> Result<(), Error> {
+    self.set_flag("folder_sizes", shows)
+  }
+
+  /// Whether new windows show the preview of the selection.
+  pub fn shows_preview(&self) -> Result<bool, Error> {
+    self.flag("preview")
+  }
+
+  pub fn set_shows_preview(&self, shows: bool) -> Result<(), Error> {
+    self.set_flag("preview", shows)
+  }
+
+  fn flag(&self, name: &str) -> Result<bool, Error> {
     let stored: Option<String> = self
       .conn
-      .query_row("SELECT value FROM setting WHERE name = 'folder_sizes'", [], |row| {
-        row.get(0)
-      })
+      .query_row("SELECT value FROM setting WHERE name = ?1", [name], |row| row.get(0))
       .optional()?;
     Ok(stored.as_deref() == Some("1"))
   }
 
-  pub fn set_shows_folder_sizes(&self, shows: bool) -> Result<(), Error> {
+  fn set_flag(&self, name: &str, on: bool) -> Result<(), Error> {
     self.conn.execute(
-      "INSERT INTO setting (name, value) VALUES ('folder_sizes', ?1)
+      "INSERT INTO setting (name, value) VALUES (?1, ?2)
        ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-      [if shows { "1" } else { "0" }],
+      [name, if on { "1" } else { "0" }],
     )?;
     Ok(())
   }
@@ -410,6 +425,9 @@ mod tests {
     store.set_shows_folder_sizes(true).unwrap();
     assert!(store.shows_folder_sizes().unwrap());
     store.set_shows_folder_sizes(false).unwrap();
+    assert!(!store.shows_folder_sizes().unwrap());
+    store.set_shows_preview(true).unwrap();
+    assert!(store.shows_preview().unwrap());
     assert!(!store.shows_folder_sizes().unwrap());
   }
 

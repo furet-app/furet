@@ -670,6 +670,14 @@ impl Store {
     Ok(self.lock().set_shows_folder_sizes(shows)?)
   }
 
+  pub fn shows_preview(&self) -> Result<bool, FuretError> {
+    Ok(self.lock().shows_preview()?)
+  }
+
+  pub fn set_shows_preview(&self, shows: bool) -> Result<(), FuretError> {
+    Ok(self.lock().set_shows_preview(shows)?)
+  }
+
   /// A folder opened: Go to Folder ranks it by frecency.
   pub fn record_visit(&self, dir: String) -> Result<(), FuretError> {
     Ok(self.lock().record_visit(Path::new(&dir), now())?)

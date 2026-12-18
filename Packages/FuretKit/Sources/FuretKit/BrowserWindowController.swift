@@ -17,7 +17,9 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   /// Left to right.
   private(set) var panes: [BrowserController]
   let sidebar = SidebarController()
+  let preview = PreviewController()
   private let paneSplit = NSSplitViewController()
+  private var previewItem: NSSplitViewItem!
   private var searchToolbarItem: NSSearchToolbarItem?
   private weak var app: AppController?
 
@@ -50,8 +52,14 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     paneSplit.splitView.dividerStyle = .thin
     paneSplit.addSplitViewItem(NSSplitViewItem(viewController: browser))
     split.addSplitViewItem(NSSplitViewItem(viewController: paneSplit))
+    previewItem = NSSplitViewItem(inspectorWithViewController: preview)
+    previewItem.minimumThickness = 260
+    previewItem.maximumThickness = 600
+    previewItem.canCollapse = true
+    split.addSplitViewItem(previewItem)
     split.splitView.autosaveName = "Browser"
     window.contentViewController = split
+    previewItem.isCollapsed = !((try? app.store.showsPreview()) ?? false)
 
     let toolbar = NSToolbar(identifier: "Browser")
     toolbar.delegate = self
@@ -79,7 +87,10 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   private func configure(_ pane: BrowserController) {
     pane.didNavigate = { [weak self, weak pane] path in
       guard let self else { return }
-      if pane === self.browser { self.follow(path) }
+      if pane === self.browser {
+        self.follow(path)
+        self.updatePreview()
+      }
       self.app?.scheduleSave()
     }
     pane.openInNewTab = { [weak self] path in
@@ -92,6 +103,34 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     pane.otherPane = { [weak self, weak pane] in
       self?.panes.first { $0 !== pane }
     }
+    pane.selectionDidChange = { [weak self, weak pane] in
+      if pane === self?.browser { self?.updatePreview() }
+    }
+    pane.didReload = { [weak self, weak pane] in
+      if pane === self?.browser, self?.showsPreview == true { self?.preview.refresh() }
+    }
+  }
+
+  // MARK: Preview
+
+  var showsPreview: Bool { !previewItem.isCollapsed }
+
+  /// View > Show Preview: the selection of the pane in use, at the side. New windows show it
+  /// or not as the last one toggled.
+  @objc func togglePreview(_ sender: Any?) {
+    let shows = !showsPreview
+    previewItem.animator().isCollapsed = !shows
+    do {
+      try app?.store.setShowsPreview(shows: shows)
+    } catch {
+      log.error("cannot save the preview setting: \(FileOperations.message(error), privacy: .public)")
+    }
+    updatePreview()
+  }
+
+  private func updatePreview() {
+    guard showsPreview else { return }
+    preview.show(browser.selectedPaths, in: browser.currentDirectory)
   }
 
   /// The sidebar, the search field, the toolbar and the title follow the pane in use.
@@ -115,6 +154,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
       item.searchField.stringValue = pane.search?.query ?? ""
     }
     follow(pane.currentDirectory)
+    updatePreview()
   }
 
   // MARK: Two panes
@@ -161,6 +201,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if menuItem.action == #selector(toggleTwoPanes(_:)) { menuItem.state = panes.count > 1 ? .on : .off }
+    if menuItem.action == #selector(togglePreview(_:)) { menuItem.state = showsPreview ? .on : .off }
     return true
   }
 

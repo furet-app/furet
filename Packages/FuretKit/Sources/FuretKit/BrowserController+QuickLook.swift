@@ -11,7 +11,9 @@ extension BrowserController: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     }
   }
 
+  /// The Quick Look panel and the window's preview follow the selection.
   func refreshPreview() {
+    selectionDidChange?()
     guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible,
       panel.dataSource === self
     else { return }

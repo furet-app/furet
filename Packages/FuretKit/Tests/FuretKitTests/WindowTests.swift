@@ -44,6 +44,30 @@ struct WindowTests {
     #expect(session.map(\.selected) == [1, 0])
   }
 
+  @Test func thePreviewFollowsTheSelectionAndNewWindowsRememberIt() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1, "b.txt": 1])
+    let store = try Store.inMemory()
+    let app = AppController(options: LaunchOptions(directory: folder.path), store: store)
+    app.launch()
+    defer { closeAll(app) }
+    let window = try #require(app.windows.first)
+    #expect(!window.showsPreview)
+
+    window.togglePreview(nil)
+    #expect(window.showsPreview)
+    #expect(try store.showsPreview())
+    try await until { window.browser.table.numberOfRows == 2 }
+    #expect(window.preview.shown == [folder.path])
+
+    window.browser.table.selectRowIndexes([0], byExtendingSelection: false)
+    #expect(window.preview.shown == [folder.path + "/a.txt"])
+    window.browser.table.selectRowIndexes([0, 1], byExtendingSelection: false)
+    #expect(window.preview.shown == [folder.path + "/a.txt", folder.path + "/b.txt"])
+
+    window.newWindowForTab(nil)
+    #expect(app.windows.last?.showsPreview == true)
+  }
+
   @Test func closingATabForgetsIt() throws {
     let folder = try TempFolder(files: [:])
     let store = try Store.inMemory()

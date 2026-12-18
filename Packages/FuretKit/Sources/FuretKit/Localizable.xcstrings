@@ -501,6 +501,16 @@
         }
       }
     },
+    "Dimensions:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dimensions :"
+          }
+        }
+      }
+    },
     "Document": {
       "localizations": {
         "fr": {
@@ -517,6 +527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dupliquer"
+          }
+        }
+      }
+    },
+    "Duration:": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durée :"
           }
         }
       }
@@ -1277,6 +1297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Afficher les fichiers masqués"
+          }
+        }
+      }
+    },
+    "Show Preview": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l'aperçu"
           }
         }
       }

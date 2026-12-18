@@ -113,6 +113,10 @@ final class BrowserController: NSViewController {
     didSet { bottomBar.alphaValue = isActive ? 1 : 0.5 }
   }
   private let bottomBar = NSStackView()
+  /// The selection or the folder shown changed: the window's preview follows.
+  var selectionDidChange: (() -> Void)?
+  /// The folder shown changed on disk.
+  var didReload: (() -> Void)?
   /// The table got focus: this pane is the one in use now.
   var didBecomeActive: (() -> Void)?
   /// The other of two panes.
@@ -488,6 +492,7 @@ final class BrowserController: NSViewController {
     available = result.1
     let origin = scrollView.contentView.bounds.origin
     replace(with: fresh, select: select ?? selectedPaths, keepRowViews: false)
+    didReload?()
     watcher?.inside = Set(fresh.expandedPaths())
     if let select, !select.isEmpty, let first = table.selectedRowIndexes.first {
       table.scrollRowToVisible(first)

@@ -68,6 +68,7 @@ public enum MainMenu {
     let view = submenu(of: bar, String(localized: "View", bundle: .module))
     view.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
     view.addItem(item("Show Two Panes", #selector(BrowserWindowController.toggleTwoPanes(_:)), "\\"))
+    view.addItem(item("Show Preview", #selector(BrowserWindowController.togglePreview(_:)), "p", [.command, .shift]))
     view.addItem(
       item("Show Hidden Files", #selector(BrowserController.toggleHiddenFiles(_:)), ".", [.command, .shift]))
     view.addItem(item("Show Folder Sizes", #selector(AppController.toggleFolderSizes(_:))))
