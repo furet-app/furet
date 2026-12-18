@@ -43,7 +43,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     )
     super.init(window: window)
 
-    let split = NSSplitViewController()
+    let split = BrowserSplitViewController()
     let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
     sidebarItem.minimumThickness = 150
     sidebarItem.maximumThickness = 300
@@ -59,7 +59,9 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     split.addSplitViewItem(previewItem)
     split.splitView.autosaveName = "Browser"
     window.contentViewController = split
-    previewItem.isCollapsed = !((try? app.store.showsPreview()) ?? false)
+    let shows = (try? app.store.showsPreview()) ?? false
+    previewItem.isCollapsed = !shows
+    split.showsPreview = shows
 
     let toolbar = NSToolbar(identifier: "Browser")
     toolbar.delegate = self
@@ -297,5 +299,18 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     item.isBordered = true
     item.isNavigational = true
     return item
+  }
+}
+
+/// The window's sidebar, panes and preview. It restores the widths it saved when it first shows,
+/// the preview's state too, which the setting for new windows overrides.
+private final class BrowserSplitViewController: NSSplitViewController {
+  var showsPreview: Bool?
+
+  override func viewWillAppear() {
+    super.viewWillAppear()
+    guard let showsPreview else { return }
+    self.showsPreview = nil
+    splitViewItems.last?.isCollapsed = !showsPreview
   }
 }
