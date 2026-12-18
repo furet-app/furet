@@ -37,6 +37,12 @@
       "automerge": false
     },
     {
+      "description": "astro check relies on the TypeScript programmatic API, which the native 7.x compiler does not ship yet.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
       "description": "The official node image comes out hours after a Node release, so its update lands after the .node-version one, on the same branch and title, and Renovate refuses to automerge a title it already automerged. Its own group gives it its own branch and title",
       "groupName": "node Docker image",
       "matchDatasources": ["docker"],
