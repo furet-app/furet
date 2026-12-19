@@ -84,6 +84,7 @@ const favorites = [
     const expanded = new Set<string>()
     let selected: string | undefined
     let touched = false
+    let searched = false
 
     function browse(folder: string, depth: number, html: string[]): void {
       for (const item of children(items, folder)) {
@@ -139,6 +140,11 @@ const favorites = [
     }
 
     input.addEventListener('input', () => {
+      // Only typing fires input, not the autoplay: counts visitors who tried the search, once per page.
+      if (!searched) {
+        searched = true
+        window.umami?.track('demo-search')
+      }
       selected = undefined
       render()
     })

@@ -1,12 +1,12 @@
 ---
 import Page from '../components/Page.astro'
-import { contact } from '../lib/site'
+import { contact, sonar } from '../lib/site'
 ---
 
 <Page
   title="Privacy"
   description="What Furet, the file manager for macOS, and furet.app do with your data."
-  note="Last updated December 17, 2026"
+  note="Last updated December 19, 2026"
   robots="noindex,follow"
 >
   <p>Furet looks at your files on your Mac and nowhere else. This page lists everything that leaves it, and what this website keeps.</p>
@@ -47,8 +47,14 @@ import { contact } from '../lib/site'
 
   <h2>This website</h2>
   <p>
-    furet.app sets no cookies and has no analytics or third-party scripts. The server that hosts it, at Hetzner in Germany,
+    furet.app sets no cookies. The server that hosts it, at Hetzner in Germany,
     logs each request (IP address, page, browser) to keep the site running and secure.
+  </p>
+  <p>
+    We count visits and a few actions to know what is useful: downloading Furet, buying Furet Pro, trying the search of the demo.
+    The tool is our own, also hosted at Hetzner, and uses no cookie. It keeps neither your IP address nor your identity: a visit is recognised
+    by a fingerprint of the IP address, the browser and a random value changed every day, so you cannot be followed from one day to the next.
+    These counts are deleted after {sonar.retentionDays} days. This is only about the website: the app itself counts nothing.
   </p>
 
   <h2>Your rights</h2>

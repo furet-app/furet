@@ -1,5 +1,6 @@
 ---
 import '@fontsource-variable/schibsted-grotesk'
+import { sonar } from '../lib/site'
 import '../styles/global.css'
 
 interface Props {
@@ -58,5 +59,6 @@ const structuredData = {
   </head>
   <body>
     <slot />
+    {import.meta.env.PROD && <script is:inline defer src={sonar.script} data-website-id={sonar.websiteId} data-domains="furet.app" />}
   </body>
 </html>

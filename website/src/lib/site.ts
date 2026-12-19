@@ -2,6 +2,13 @@ export const repository = 'https://github.com/furet-app/furet'
 export const releasesPage = `${repository}/releases/latest`
 export const contact = 'hi@furet.app'
 
+export const sonar = {
+  script: 'https://sonar.jorisgallot.dev/script.js',
+  websiteId: 'ccbfb81d-b381-4648-8f57-26826b31e54c',
+  // As set in sonar's settings; the privacy page states it.
+  retentionDays: 180,
+}
+
 export const pro = {
   price: '$29',
   macs: 3,
