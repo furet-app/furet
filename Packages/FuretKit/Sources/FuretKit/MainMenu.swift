@@ -77,7 +77,7 @@ public enum MainMenu {
     view.addItem(withTitle: String(localized: "Sort By", bundle: .module), action: nil, keyEquivalent: "").submenu =
       sortBy
     // Finder's order and shortcuts.
-    let sorts: [(Column, String)] = [(.name, "1"), (.kind, "2"), (.modified, "5"), (.size, "6")]
+    let sorts: [(Column, String)] = [(.name, "1"), (.kind, "2"), (.added, "4"), (.modified, "5"), (.size, "6")]
     for (column, key) in sorts {
       let entry = NSMenuItem(title: column.title, action: #selector(BrowserController.sortBy(_:)), keyEquivalent: key)
       entry.keyEquivalentModifierMask = [.command, .option, .control]

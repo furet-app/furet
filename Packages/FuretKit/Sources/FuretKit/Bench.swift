@@ -29,7 +29,7 @@ public final class Bench: NSObject {
   init(browser: BrowserController, mode: Mode) {
     self.browser = browser
     self.mode = mode
-    let keys: [SortKey] = [.size, .kind, .name, .modified]
+    let keys: [SortKey] = [.size, .kind, .name, .modified, .added]
     sorts = Array(repeating: keys, count: mode == .sortsOnly ? 5 : 1).flatMap { $0 }
   }
 

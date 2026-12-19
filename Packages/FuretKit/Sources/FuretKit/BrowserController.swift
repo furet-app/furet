@@ -7,13 +7,14 @@ let log = Logger(subsystem: "app.furet", category: "browser")
 enum Column: String, CaseIterable {
   /// `folder` only shows in search results: where each item is, under the searched folder.
   /// The order is the table's, which refilling rows relies on.
-  case name, folder, size, modified, kind
+  case name, folder, size, modified, added, kind
 
   var title: String {
     switch self {
     case .name: String(localized: "Name", bundle: .module)
     case .size: String(localized: "Size", bundle: .module)
     case .modified: String(localized: "Date Modified", bundle: .module)
+    case .added: String(localized: "Date Added", bundle: .module)
     case .kind: String(localized: "Kind", bundle: .module)
     case .folder: String(localized: "Folder", bundle: .module)
     }
@@ -23,7 +24,7 @@ enum Column: String, CaseIterable {
     switch self {
     case .name: 380
     case .size: 90
-    case .modified: 170
+    case .modified, .added: 170
     case .kind: 180
     case .folder: 260
     }
@@ -34,6 +35,7 @@ enum Column: String, CaseIterable {
     case .name: .name
     case .size: .size
     case .modified: .modified
+    case .added: .added
     case .kind: .kind
     case .folder: nil
     }
@@ -41,6 +43,9 @@ enum Column: String, CaseIterable {
 
   /// Finder's first click: names and kinds A to Z, sizes and dates largest and newest first.
   var defaultAscending: Bool { self == .name || self == .kind }
+
+  /// The columns the header's menu shows or hides.
+  static let optional: [Column] = [.modified, .added, .size, .kind]
 }
 
 /// One folder in a table. The listing lives in Rust; the table pulls only the rows it shows.
@@ -136,6 +141,8 @@ final class BrowserController: NSViewController {
     }
     NotificationCenter.default.addObserver(
       self, selector: #selector(leaveLockedSearch), name: ProController.didChange, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(updateColumns), name: Self.columnsDidChange, object: nil)
   }
 
   @available(*, unavailable)
@@ -198,7 +205,7 @@ final class BrowserController: NSViewController {
           ascending: column.defaultAscending
         )
       }
-      tableColumn.isHidden = column == .folder
+      tableColumn.isHidden = column == .folder || hiddenColumns.contains(column)
       if column == .size { tableColumn.headerCell.alignment = .right }
       table.addTableColumn(tableColumn)
     }
@@ -217,6 +224,8 @@ final class BrowserController: NSViewController {
     table.browser = self
     table.menu = NSMenu()
     table.menu?.delegate = self
+    table.headerView?.menu = NSMenu()
+    table.headerView?.menu?.delegate = self
     table.registerForDraggedTypes([.fileURL])
     table.setDraggingSourceOperationMask([.copy, .move, .link, .generic], forLocal: false)
     table.setDraggingSourceOperationMask([.copy, .move, .link, .generic], forLocal: true)
@@ -326,6 +335,7 @@ final class BrowserController: NSViewController {
   func showSort(_ sort: FolderSort) {
     sortKey = sort.key
     ascending = sort.ascending
+    updateColumns()
     guard let column = Column.allCases.first(where: { $0.sortKey == sort.key }) else { return }
     showingSort = true
     table.sortDescriptors = [NSSortDescriptor(key: column.rawValue, ascending: sort.ascending)]
@@ -404,6 +414,7 @@ final class BrowserController: NSViewController {
     guard let current = listing else { return (.zero, .zero) }
     sortKey = key
     self.ascending = ascending
+    updateColumns()
     if search?.showsResults == true {
       search?.sort = FolderSort(key: key, ascending: ascending)
     } else if remembering {
@@ -556,6 +567,8 @@ final class BrowserController: NSViewController {
       cell.textField?.stringValue = sizeText(entry)
     case .modified:
       cell.textField?.stringValue = entry.modified.map(Format.date) ?? ""
+    case .added:
+      cell.textField?.stringValue = entry.added.map(Format.date) ?? ""
     case .kind:
       cell.textField?.stringValue = Format.kind(entry)
     case .folder:

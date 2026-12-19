@@ -1,6 +1,8 @@
 //! Furet's UI-free core: directory listing, sorting, file operations, fuzzy search, Go to Folder,
 //! folder sizes, Furet Pro's license rules and what is remembered between launches. Shared by every platform's UI.
 
+#[cfg(target_os = "macos")]
+mod attrs;
 pub mod batch_rename;
 pub mod contents;
 pub mod folder_sizes;
@@ -18,6 +20,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+#[cfg(target_os = "macos")]
+use attrs::added;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
   Dir,
@@ -25,13 +30,15 @@ pub enum EntryKind {
   Symlink,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
   pub name: String,
   pub path: PathBuf,
   pub kind: EntryKind,
   pub size: u64,
   pub modified: Option<SystemTime>,
+  /// When it was put in its folder: macOS only, where Finder shows it as Date Added.
+  pub added: Option<SystemTime>,
   /// Lowercased, empty when there is none: computed once for sorting by kind.
   pub extension: String,
 }
@@ -47,6 +54,7 @@ pub enum SortKey {
   Name,
   Size,
   Modified,
+  Added,
   Kind,
 }
 
@@ -65,7 +73,8 @@ pub struct Sort {
 }
 
 impl Sort {
-  /// Folders first, like Finder.
+  /// Folders first by name and kind; sizes and dates mix them with files, like Finder, so the
+  /// newest item tops a list sorted by date whatever it is.
   pub fn by(key: SortKey, ascending: bool) -> Self {
     Self {
       key,
@@ -74,7 +83,7 @@ impl Sort {
       } else {
         SortDirection::Descending
       },
-      dirs_first: true,
+      dirs_first: matches!(key, SortKey::Name | SortKey::Kind),
     }
   }
 }
@@ -96,6 +105,14 @@ pub struct ListOptions {
 
 /// Lists `path`'s direct children. Entries whose metadata can't be read are skipped.
 pub fn read_dir(path: &Path, options: ListOptions) -> io::Result<Vec<Entry>> {
+  #[cfg(target_os = "macos")]
+  if let Some(entries) = attrs::read_dir(path, options) {
+    return Ok(entries);
+  }
+  read_dir_stat(path, options)
+}
+
+fn read_dir_stat(path: &Path, options: ListOptions) -> io::Result<Vec<Entry>> {
   let mut entries = Vec::new();
   for dirent in fs::read_dir(path)? {
     let Ok(dirent) = dirent else { continue };
@@ -114,13 +131,20 @@ pub fn read_dir(path: &Path, options: ListOptions) -> io::Result<Vec<Entry>> {
 
 /// One item by its path, read like `read_dir` reads a folder's children.
 pub fn entry_at(path: &Path) -> io::Result<Entry> {
+  #[cfg(target_os = "macos")]
+  if let Some(entry) = attrs::entry_at(path) {
+    return Ok(entry);
+  }
   let own = fs::symlink_metadata(path)?;
   let metadata = fs::metadata(path).unwrap_or_else(|_| own.clone());
-  let name = path.file_name().map_or_else(
+  Ok(entry(file_name(path), path.to_path_buf(), own.file_type(), &metadata))
+}
+
+fn file_name(path: &Path) -> String {
+  path.file_name().map_or_else(
     || path.to_string_lossy().into_owned(),
     |n| n.to_string_lossy().into_owned(),
-  );
-  Ok(entry(name, path.to_path_buf(), own.file_type(), &metadata))
+  )
 }
 
 fn entry(name: String, path: PathBuf, file_type: fs::FileType, metadata: &fs::Metadata) -> Entry {
@@ -133,12 +157,18 @@ fn entry(name: String, path: PathBuf, file_type: fs::FileType, metadata: &fs::Me
   };
   Entry {
     extension: extension(&name),
+    added: added(&path),
     name,
     path,
     kind,
     size: if metadata.is_dir() { 0 } else { metadata.len() },
     modified: metadata.modified().ok(),
   }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn added(_: &Path) -> Option<SystemTime> {
+  None
 }
 
 pub fn sort(entries: &mut [Entry], sort: Sort) {
@@ -162,6 +192,7 @@ pub fn compare_sized(a: &Entry, b: &Entry, sort: Sort, sizes: (u64, u64)) -> Ord
     SortKey::Name => Ordering::Equal,
     SortKey::Size => sizes.0.cmp(&sizes.1),
     SortKey::Modified => a.modified.cmp(&b.modified),
+    SortKey::Added => a.added.cmp(&b.added),
     SortKey::Kind => a.extension.cmp(&b.extension),
   }
   .then_with(|| natural_cmp(&a.name, &b.name));
@@ -220,6 +251,57 @@ fn split_digits(s: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  #[cfg(target_os = "macos")]
+  fn bulk_listing_reads_what_stat_reads() {
+    fn by_name(mut entries: Vec<Entry>) -> Vec<Entry> {
+      entries.sort_by(|a, b| a.name.cmp(&b.name));
+      entries
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("file.txt"), "12345").unwrap();
+    fs::write(dir.path().join(".hidden"), "1").unwrap();
+    fs::create_dir(dir.path().join("folder")).unwrap();
+    fs::write(dir.path().join("folder/inside"), "123").unwrap();
+    std::os::unix::fs::symlink("file.txt", dir.path().join("link")).unwrap();
+    std::os::unix::fs::symlink("folder", dir.path().join("dir link")).unwrap();
+    std::os::unix::fs::symlink("nowhere", dir.path().join("broken")).unwrap();
+    for show_hidden in [false, true] {
+      let options = ListOptions { show_hidden };
+      let bulk = by_name(attrs::read_dir(dir.path(), options).unwrap());
+      assert_eq!(bulk, by_name(read_dir_stat(dir.path(), options).unwrap()));
+      assert_eq!(bulk.len(), if show_hidden { 6 } else { 5 });
+      assert!(bulk.iter().all(|e| e.added.is_some()));
+    }
+    for name in ["file.txt", "folder", "link", "dir link", "broken"] {
+      let path = dir.path().join(name);
+      let own = fs::symlink_metadata(&path).unwrap();
+      let metadata = fs::metadata(&path).unwrap_or_else(|_| own.clone());
+      let stat = entry(file_name(&path), path.clone(), own.file_type(), &metadata);
+      assert_eq!(attrs::entry_at(&path).unwrap(), stat, "{name}");
+    }
+  }
+
+  #[test]
+  fn sorts_by_date_added() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["b", "a", "c"] {
+      fs::write(dir.path().join(name), "").unwrap();
+    }
+    let mut entries = read_dir(dir.path(), ListOptions::default()).unwrap();
+    let second = std::time::Duration::from_secs(1);
+    for e in &mut entries {
+      let at = match e.name.as_str() {
+        "a" => 1,
+        "b" => 3,
+        _ => 2,
+      };
+      e.added = Some(SystemTime::UNIX_EPOCH + second * at);
+    }
+    sort(&mut entries, Sort::by(SortKey::Added, false));
+    assert_eq!(names(&entries), ["b", "c", "a"]);
+  }
 
   fn names(entries: &[Entry]) -> Vec<&str> {
     entries.iter().map(|e| e.name.as_str()).collect()

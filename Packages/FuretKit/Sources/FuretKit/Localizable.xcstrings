@@ -481,6 +481,16 @@
         }
       }
     },
+    "Date Added": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date d’ajout"
+          }
+        }
+      }
+    },
     "Date Modified": {
       "localizations": {
         "fr": {

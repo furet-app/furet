@@ -140,7 +140,7 @@ extension BrowserController: NSSearchFieldDelegate {
       search.contents?.cancel()
       search.contents = nil
       search.generation += 1
-      showFolderColumn(false)
+      setColumn(.folder, shown: false)
       await load(search.scope)
       return
     }
@@ -163,7 +163,7 @@ extension BrowserController: NSSearchFieldDelegate {
       showingSort = true
       table.sortDescriptors = []
       showingSort = false
-      showFolderColumn(true)
+      setColumn(.folder, shown: true)
     }
     session.query = query
     session.mode = searchMode
@@ -231,7 +231,7 @@ extension BrowserController: NSSearchFieldDelegate {
     search = nil
     searchMode = .names
     updateSearchField()
-    showFolderColumn(false)
+    setColumn(.folder, shown: false)
     if let field = searchItem?.searchField, !field.stringValue.isEmpty { field.stringValue = "" }
   }
 
@@ -252,22 +252,6 @@ extension BrowserController: NSSearchFieldDelegate {
       table.selectRowIndexes([0], byExtendingSelection: false)
     }
     return true
-  }
-
-  /// The folder column takes its width from the name column, so the others keep theirs.
-  private func showFolderColumn(_ shown: Bool) {
-    guard let folder = table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(Column.folder.rawValue)),
-      let name = table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(Column.name.rawValue)),
-      folder.isHidden == shown
-    else { return }
-    let taken = min(folder.width, max(0, name.width - 200))
-    if shown {
-      name.width -= taken
-      folder.isHidden = false
-    } else {
-      folder.isHidden = true
-      name.width += min(folder.width, max(0, Column.name.width - name.width))
-    }
   }
 
   /// Follows the walk and the files being read: what they find shows up in the results as they

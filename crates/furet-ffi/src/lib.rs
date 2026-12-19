@@ -27,6 +27,7 @@ pub enum SortKey {
   Name,
   Size,
   Modified,
+  Added,
   Kind,
 }
 
@@ -45,6 +46,8 @@ pub struct Row {
   pub size: u64,
   /// Seconds since the Unix epoch.
   pub modified: Option<f64>,
+  /// When it was put in its folder, in seconds since the Unix epoch: macOS only.
+  pub added: Option<f64>,
   /// 0 in the listed folder, 1 in a folder expanded in it, and so on.
   pub depth: u32,
   pub expanded: bool,
@@ -654,6 +657,14 @@ impl Store {
     )
   }
 
+  pub fn hidden_columns(&self) -> Result<Vec<String>, FuretError> {
+    Ok(self.lock().hidden_columns()?)
+  }
+
+  pub fn set_hidden_columns(&self, columns: Vec<String>) -> Result<(), FuretError> {
+    Ok(self.lock().set_hidden_columns(&columns)?)
+  }
+
   pub fn default_sort(&self) -> Result<FolderSort, FuretError> {
     Ok(folder_sort(self.lock().default_sort()?))
   }
@@ -995,6 +1006,7 @@ fn core_sort(key: SortKey, ascending: bool) -> Sort {
       SortKey::Name => furet_core::SortKey::Name,
       SortKey::Size => furet_core::SortKey::Size,
       SortKey::Modified => furet_core::SortKey::Modified,
+      SortKey::Added => furet_core::SortKey::Added,
       SortKey::Kind => furet_core::SortKey::Kind,
     },
     ascending,
@@ -1007,6 +1019,7 @@ fn folder_sort(sort: Sort) -> FolderSort {
       furet_core::SortKey::Name => SortKey::Name,
       furet_core::SortKey::Size => SortKey::Size,
       furet_core::SortKey::Modified => SortKey::Modified,
+      furet_core::SortKey::Added => SortKey::Added,
       furet_core::SortKey::Kind => SortKey::Kind,
     },
     ascending: sort.direction == SortDirection::Ascending,
@@ -1026,11 +1039,13 @@ fn row(e: &Entry, depth: u32, expanded: bool) -> Row {
     },
     size: e.size,
     folder_size: None,
-    modified: e
-      .modified
-      .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
-      .map(|d| d.as_secs_f64()),
+    modified: seconds(e.modified),
+    added: seconds(e.added),
   }
+}
+
+fn seconds(time: Option<SystemTime>) -> Option<f64> {
+  Some(time?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64())
 }
 
 #[cfg(test)]
@@ -1066,9 +1081,9 @@ mod tests {
     let (_dir, listing) = listing();
     let selected = listing.paths(vec![1, 3]);
     let sorted = listing.sorted(SortKey::Size, false);
-    assert_eq!(names(&sorted), ["zdir", "b.txt", "A9.md", "a10.md"]);
+    assert_eq!(names(&sorted), ["b.txt", "A9.md", "a10.md", "zdir"]);
     assert_eq!(names(&listing), ["zdir", "A9.md", "a10.md", "b.txt"]);
-    assert_eq!(sorted.indices_of(selected), [1, 2]);
+    assert_eq!(sorted.indices_of(selected), [0, 1]);
   }
 
   fn tree(listing: &Listing) -> Vec<String> {
@@ -1109,7 +1124,7 @@ mod tests {
     let by_size = expanded.sorted(SortKey::Size, false);
     assert_eq!(
       tree(&by_size),
-      ["zdir/", "  inner/", "    deeper", "  a.txt", "b.txt", "A9.md", "a10.md"]
+      ["b.txt", "A9.md", "a10.md", "zdir/", "  inner/", "    deeper", "  a.txt"]
     );
 
     let collapsed = expanded.collapsed(vec![zdir.clone()]);
@@ -1161,9 +1176,9 @@ mod tests {
       std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let sized = listing.with_sizes(Some(sizes), SortKey::Size, false);
-    assert_eq!(names(&sized), ["big", "middle", "small", "file.txt"]);
+    assert_eq!(names(&sized), ["big", "file.txt", "middle", "small"]);
     assert_eq!(sized.row(0).unwrap().folder_size, Some(50));
-    assert_eq!(sized.row(3).unwrap().folder_size, None);
+    assert_eq!(sized.row(1).unwrap().folder_size, None);
     let plain = sized.with_sizes(None, SortKey::Size, false);
     assert_eq!(plain.row(0).unwrap().folder_size, None);
   }

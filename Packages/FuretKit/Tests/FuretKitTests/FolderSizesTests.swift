@@ -17,12 +17,12 @@ struct FolderSizesTests {
     await browser.navigate(to: folder.path)
     await browser.resort(.size, ascending: false)
     #expect(browser.sizes == nil)
-    #expect(browser.row(0).map(browser.sizeText) == "--")
+    #expect(browser.row(1).map(browser.sizeText) == "--")
 
     pro.startTrial()
     try await until { browser.sizesPoll == nil && browser.row(0)?.folderSize != nil }
     let names = (0..<browser.table.numberOfRows).compactMap { browser.row($0)?.name }
-    #expect(names == ["big", "small", "file"])
+    #expect(names == ["big", "file", "small"])
     #expect(browser.row(0)?.folderSize == 50)
 
     try Data(count: 100).write(to: URL(fileURLWithPath: folder.path + "/small/b"))

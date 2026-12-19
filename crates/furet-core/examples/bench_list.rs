@@ -12,7 +12,13 @@ fn main() {
     let mut entries = furet_core::read_dir(&dir, ListOptions::default()).unwrap();
     let listed = start.elapsed();
     print!("run {run}: {} entries, read_dir {listed:?}", entries.len());
-    for key in [SortKey::Name, SortKey::Size, SortKey::Modified, SortKey::Kind] {
+    for key in [
+      SortKey::Name,
+      SortKey::Size,
+      SortKey::Modified,
+      SortKey::Added,
+      SortKey::Kind,
+    ] {
       for direction in [SortDirection::Ascending, SortDirection::Descending] {
         let start = Instant::now();
         furet_core::sort(

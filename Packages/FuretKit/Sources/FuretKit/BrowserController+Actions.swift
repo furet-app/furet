@@ -353,6 +353,8 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
       let column = (menuItem?.representedObject as? String).flatMap(Column.init(rawValue:))
       menuItem?.state = column?.sortKey == sortKey ? .on : .off
       return listing != nil
+    case #selector(toggleColumn(_:)):
+      return menuItem.map(validateColumnItem) ?? false
     case #selector(useSortAsDefault(_:)):
       return listing != nil
     case #selector(toggleHiddenFiles(_:)):
@@ -367,6 +369,10 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
+    if menu === table.headerView?.menu {
+      fillColumnsMenu(menu)
+      return
+    }
     let clicked = table.clickedRow
     let paths: [String]
     if clicked < 0 {

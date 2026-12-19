@@ -42,6 +42,8 @@ pub struct SessionTab {
 
 pub struct Store {
   conn: Connection,
+  /// The Downloads folder, normalized: newest first unless sorted otherwise, like Finder.
+  downloads: Option<String>,
 }
 
 impl Store {
@@ -116,7 +118,8 @@ impl Store {
       conn.execute_batch("ALTER TABLE session_tab ADD COLUMN second TEXT;")?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    Ok(Self { conn })
+    let downloads = std::env::home_dir().map(|home| normalize(&home.join("Downloads")));
+    Ok(Self { conn, downloads })
   }
 
   pub fn default_sort(&self) -> Result<Sort, Error> {
@@ -147,6 +150,27 @@ impl Store {
     self.set_flag("preview", shows)
   }
 
+  /// The list's columns the user hid, by name: Date Added until shown, like Finder.
+  pub fn hidden_columns(&self) -> Result<Vec<String>, Error> {
+    let stored: Option<String> = self
+      .conn
+      .query_row("SELECT value FROM setting WHERE name = 'hidden_columns'", [], |row| {
+        row.get(0)
+      })
+      .optional()?;
+    let stored = stored.unwrap_or_else(|| "added".into());
+    Ok(stored.split(',').filter(|c| !c.is_empty()).map(String::from).collect())
+  }
+
+  pub fn set_hidden_columns(&self, columns: &[String]) -> Result<(), Error> {
+    self.conn.execute(
+      "INSERT INTO setting (name, value) VALUES ('hidden_columns', ?1)
+       ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+      [columns.join(",")],
+    )?;
+    Ok(())
+  }
+
   fn flag(&self, name: &str) -> Result<bool, Error> {
     let stored: Option<String> = self
       .conn
@@ -173,8 +197,8 @@ impl Store {
       [encode(sort)],
     )?;
     self.conn.execute(
-      "DELETE FROM folder_sort WHERE key = ?1 AND ascending = ?2",
-      params![key, ascending],
+      "DELETE FROM folder_sort WHERE key = ?1 AND ascending = ?2 AND path IS NOT ?3",
+      params![key, ascending, self.downloads],
     )?;
     Ok(())
   }
@@ -191,13 +215,27 @@ impl Store {
       .optional()?;
     match stored.and_then(|(key, ascending)| sort(&key, ascending)) {
       Some(sort) => Ok(sort),
-      None => self.default_sort(),
+      None => self.unsorted(dir),
+    }
+  }
+
+  /// What a folder nobody sorted shows.
+  fn unsorted(&self, dir: &Path) -> Result<Sort, Error> {
+    if self.downloads.as_deref() == Some(normalize(dir).as_str()) {
+      let key = if cfg!(target_os = "macos") {
+        SortKey::Added
+      } else {
+        SortKey::Modified
+      };
+      Ok(Sort::by(key, false))
+    } else {
+      self.default_sort()
     }
   }
 
   pub fn set_folder_sort(&self, dir: &Path, sort: Sort) -> Result<(), Error> {
     let path = normalize(dir);
-    if sort == self.default_sort()? {
+    if sort == self.unsorted(dir)? {
       self.conn.execute("DELETE FROM folder_sort WHERE path = ?1", [path])?;
     } else {
       let (key, ascending) = columns(sort);
@@ -372,6 +410,7 @@ fn columns(sort: Sort) -> (&'static str, bool) {
     SortKey::Name => "name",
     SortKey::Size => "size",
     SortKey::Modified => "modified",
+    SortKey::Added => "added",
     SortKey::Kind => "kind",
   };
   (key, sort.direction == SortDirection::Ascending)
@@ -382,6 +421,7 @@ fn sort(key: &str, ascending: bool) -> Option<Sort> {
     "name" => SortKey::Name,
     "size" => SortKey::Size,
     "modified" => SortKey::Modified,
+    "added" => SortKey::Added,
     "kind" => SortKey::Kind,
     _ => return None,
   };
@@ -476,6 +516,36 @@ mod tests {
       store.folder_sort(Path::new("/a")).unwrap(),
       by(SortKey::Modified, false)
     );
+  }
+
+  #[test]
+  fn remembers_hidden_columns() {
+    let store = Store::in_memory().unwrap();
+    assert_eq!(store.hidden_columns().unwrap(), ["added"]);
+    store.set_hidden_columns(&[]).unwrap();
+    assert!(store.hidden_columns().unwrap().is_empty());
+    store.set_hidden_columns(&["kind".into(), "size".into()]).unwrap();
+    assert_eq!(store.hidden_columns().unwrap(), ["kind", "size"]);
+  }
+
+  #[test]
+  fn downloads_shows_the_newest_first_until_sorted() {
+    let store = Store::in_memory().unwrap();
+    let downloads = std::env::home_dir().unwrap().join("Downloads");
+    let newest = if cfg!(target_os = "macos") {
+      SortKey::Added
+    } else {
+      SortKey::Modified
+    };
+    assert_eq!(store.folder_sort(&downloads).unwrap(), by(newest, false));
+
+    store.set_folder_sort(&downloads, Sort::default()).unwrap();
+    store.set_default_sort(Sort::default()).unwrap();
+    assert_eq!(store.folder_sort(&downloads).unwrap(), Sort::default());
+
+    store.set_folder_sort(&downloads, by(newest, false)).unwrap();
+    store.set_default_sort(by(SortKey::Size, false)).unwrap();
+    assert_eq!(store.folder_sort(&downloads).unwrap(), by(newest, false));
   }
 
   #[test]

@@ -94,9 +94,30 @@ struct BrowserControllerTests {
 
     await browser.resort(.size, ascending: false)
 
-    #expect(names(browser) == ["sub", "a.txt", "c.txt", "b.txt"])
+    #expect(names(browser) == ["a.txt", "c.txt", "b.txt", "sub"])
     #expect(browser.selectedPaths == selected)
-    #expect(browser.table.selectedRowIndexes == [1, 2])
+    #expect(browser.table.selectedRowIndexes == [0, 1])
+  }
+
+  @Test func dateAddedShowsWhenSortedByItOrPickedInTheHeader() async throws {
+    let folder = try TempFolder(files: ["a.txt": 1, "b.txt": 1], folders: [])
+    let browser = try await browser(folder)
+    let added = try #require(browser.table.tableColumn(withIdentifier: .init(Column.added.rawValue)))
+    #expect(added.isHidden)
+    #expect(browser.row(0)?.added != nil)
+
+    await browser.resort(.added, ascending: false)
+    #expect(!added.isHidden)
+    await browser.resort(.name, ascending: true)
+    #expect(added.isHidden)
+
+    let menu = try #require(browser.table.headerView?.menu)
+    browser.menuNeedsUpdate(menu)
+    #expect(menu.items.map(\.title) == Column.optional.map(\.title))
+    let item = try #require(menu.items.first { $0.representedObject as? String == Column.added.rawValue })
+    browser.toggleColumn(item)
+    #expect(!added.isHidden)
+    #expect(try browser.store.hiddenColumns().isEmpty)
   }
 
   @Test func goingUpSelectsTheFolderWeCameFrom() async throws {
@@ -124,7 +145,7 @@ struct BrowserControllerTests {
     await browser.load(folder.path)
     #expect(browser.sortKey == .size && !browser.ascending)
     #expect(browser.table.sortDescriptors.first?.key == Column.size.rawValue)
-    #expect(names(browser) == ["inner", "a.txt", "b.txt"])
+    #expect(names(browser) == ["a.txt", "b.txt", "inner"])
   }
 
   @Test func theDefaultSortAppliesToFoldersWithoutTheirOwn() async throws {
