@@ -415,7 +415,8 @@ final class BrowserController: NSViewController {
     sortKey = key
     self.ascending = ascending
     updateColumns()
-    if search?.showsResults == true {
+    let showsResults = search?.showsResults == true
+    if showsResults {
       search?.sort = FolderSort(key: key, ascending: ascending)
     } else if remembering {
       remember(FolderSort(key: key, ascending: ascending), for: current.dir())
@@ -425,7 +426,11 @@ final class BrowserController: NSViewController {
     let started = ContinuousClock.now
     let sorted = await Task.detached { current.sorted(key: key, ascending: ascending) }.value
     let core = ContinuousClock.now - started
-    guard generation == sortGeneration, listing === current else { return (core, core) }
+    guard generation == sortGeneration, showsResults == (search?.showsResults == true) else { return (core, core) }
+    guard listing === current else {
+      // A reload or fresher results landed meanwhile: sort those.
+      return await resort(key, ascending: ascending, remembering: false)
+    }
     replace(with: sorted, select: selectedPaths, keepRowViews: true)
     if let first = table.selectedRowIndexes.first { table.scrollRowToVisible(first) }
     return (core, ContinuousClock.now - started)
@@ -498,8 +503,15 @@ final class BrowserController: NSViewController {
         expanded.isEmpty ? fresh : fresh?.expanded(paths: expanded, recursive: false, key: key, ascending: ascending)
       return (shown, Self.availableCapacity(dir))
     }.value
-    guard listing === current, let fresh = result.0 else { return }
-    sortGeneration += 1
+    guard listing === current, sortKey == key, self.ascending == ascending else {
+      // Sorted or expanded meanwhile: read the folder again, if it still shows.
+      if listing?.dir() == dir {
+        pendingSelection = pendingSelection ?? select
+        reloadAgain = true
+      }
+      return
+    }
+    guard let fresh = result.0 else { return }
     available = result.1
     let origin = scrollView.contentView.bounds.origin
     replace(with: fresh, select: select ?? selectedPaths, keepRowViews: false)

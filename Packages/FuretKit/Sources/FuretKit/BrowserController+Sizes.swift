@@ -52,7 +52,11 @@ extension BrowserController {
         guard !Task.isCancelled, let self, let sizes = self.sizes else { return }
         // Busy first: a measure that ends in between is then counted below.
         let busy = sizes.isBusy()
-        if sizes.takeMeasured() > 0 { await self.showMeasuredSizes() }
+        if sizes.takeMeasured() > 0 {
+          await self.showMeasuredSizes()
+          // Folders that changed meanwhile rely on this poll: look again before it ends.
+          continue
+        }
         if !busy {
           self.sizesPoll = nil
           return

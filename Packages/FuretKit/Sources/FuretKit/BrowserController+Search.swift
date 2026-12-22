@@ -209,6 +209,11 @@ extension BrowserController: NSSearchFieldDelegate {
       return (listing, Int(results.total))
     }.value
     guard search === session, session.generation == generation, session.showsResults else { return }
+    guard session.sort == sort else {
+      // A header click changed the sort meanwhile.
+      await refreshResults(select: select, scrollToTop: scrollToTop)
+      return
+    }
     session.total = total
     session.shown = Int(results.len())
     let origin = scrollView.contentView.bounds.origin

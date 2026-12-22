@@ -24,13 +24,16 @@ final class TempFolder {
   deinit { try? FileManager.default.removeItem(atPath: path) }
 }
 
-/// Waits for a condition that file events or background work make true. The deadline only
-/// matters when it fails: CI runners are several times slower than a Mac.
+/// Waits for a condition that file events or background work make true, 15 s at least before it
+/// fails. Counts turns, not time: a CI runner can hold the main thread longer than that.
 func until(
   _ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation
 ) async throws {
-  let deadline = ContinuousClock.now + .seconds(15)
-  while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+  var turns = 750
+  while !condition() && turns > 0 {
+    try await Task.sleep(for: .milliseconds(20))
+    turns -= 1
+  }
   #expect(condition(), sourceLocation: sourceLocation)
 }
 
@@ -148,6 +151,21 @@ struct BrowserControllerTests {
     #expect(names(browser) == ["a.txt", "b.txt", "inner"])
   }
 
+  @Test func aReloadAndASortAtOnceBothShow() async throws {
+    let folder = try TempFolder(files: ["a": 1])
+    let browser = try await browser(folder)
+    for round in 2...30 {
+      let name = "f\(round)"
+      try Data(count: round).write(to: URL(fileURLWithPath: folder.path + "/" + name))
+      browser.requestReload()
+      let ascending = round.isMultiple(of: 2)
+      await browser.resort(.size, ascending: ascending)
+      await browser.settled()
+      #expect(browser.table.numberOfRows == round)
+      #expect(browser.row(ascending ? round - 1 : 0)?.name == name)
+    }
+  }
+
   @Test func theDefaultSortAppliesToFoldersWithoutTheirOwn() async throws {
     let folder = try TempFolder(files: ["a.txt": 1], folders: ["inner"])
     let browser = try await browser(folder)
@@ -239,6 +257,23 @@ struct SearchTests {
 
     #expect(browser.sortKey == .name)
     #expect(try browser.store.folderSort(dir: folder.path) == FolderSort(key: .name, ascending: true))
+  }
+
+  @Test func sortingWhileResultsRefreshKeepsTheSort() async throws {
+    let folder = try TempFolder(files: ["a1.txt": 1, "a2.txt": 5], folders: [])
+    let browser = try await browser(folder)
+    await search(browser, "a")
+    try await settle(browser)
+    let session = try #require(browser.search)
+
+    // Started with the results still ranked, and done around the sort.
+    let generation = session.generation
+    let refresh = Task { await browser.refreshResults() }
+    while session.generation == generation { await Task.yield() }
+    await browser.resort(.size, ascending: false)
+    await refresh.value
+
+    #expect(names(browser) == ["a2.txt", "a1.txt"])
   }
 
   @Test func leavingTheFolderEndsTheSearch() async throws {

@@ -29,4 +29,31 @@ struct FolderSizesTests {
     try await until { browser.row(0)?.name == "small" }
     #expect(browser.row(0)?.folderSize == 105)
   }
+
+  @Test func aChangeWhileSizesAreShownIsMeasuredToo() async throws {
+    let folder = try TempFolder(files: [:], folders: ["big", "small"])
+    try Data(count: 50).write(to: URL(fileURLWithPath: folder.path + "/big/a"))
+    let store = try Store.inMemory()
+    try store.setShowsFolderSizes(shows: true)
+    let pro = ProController(store: store, released: nil)
+    let browser = BrowserController(options: LaunchOptions(directory: folder.path), store: store, pro: pro)
+    _ = browser.view
+    await browser.navigate(to: folder.path)
+    await browser.resort(.size, ascending: false)
+    // Only the change made below: file events would hide a lost one.
+    browser.watcher?.changes = nil
+    var changed = false
+    browser.selectionDidChange = { [weak browser] in
+      guard let browser, !changed, browser.sizesPoll != nil, browser.row(0)?.folderSize == 50 else { return }
+      changed = true
+      try? Data(count: 100).write(to: URL(fileURLWithPath: folder.path + "/small/b"))
+      browser.foldersChanged([folder.path + "/small"])
+    }
+
+    pro.startTrial()
+
+    try await until { browser.row(0)?.folderSize == 100 }
+    #expect(changed)
+    #expect(browser.row(0)?.name == "small")
+  }
 }
