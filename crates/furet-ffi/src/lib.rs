@@ -657,6 +657,21 @@ impl Store {
     )
   }
 
+  /// The sidebar's favorites, `None` until they are first changed.
+  pub fn favorites(&self) -> Result<Option<Vec<String>>, FuretError> {
+    Ok(
+      self
+        .lock()
+        .favorites()?
+        .map(|paths| paths.iter().map(|p| string(p)).collect()),
+    )
+  }
+
+  pub fn set_favorites(&self, paths: Vec<String>) -> Result<(), FuretError> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    Ok(self.lock().set_favorites(&paths)?)
+  }
+
   pub fn hidden_columns(&self) -> Result<Vec<String>, FuretError> {
     Ok(self.lock().hidden_columns()?)
   }

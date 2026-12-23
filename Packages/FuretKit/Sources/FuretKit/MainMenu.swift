@@ -40,6 +40,7 @@ public enum MainMenu {
     file.addItem(item("Compress", #selector(BrowserController.compress(_:))))
     file.addItem(item("Duplicate", #selector(BrowserController.duplicateSelection(_:)), "d"))
     file.addItem(item("Make Alias", #selector(BrowserController.makeAlias(_:)), "a", [.command, .control]))
+    file.addItem(item("Add to Sidebar", #selector(BrowserController.addToSidebar(_:)), "t", [.command, .control]))
     file.addItem(
       item("Copy to Other Pane", #selector(BrowserController.copyToOtherPane(_:)), function(NSF5FunctionKey), []))
     file.addItem(

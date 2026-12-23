@@ -1,4 +1,10 @@
 import AppKit
+import FuretCore
+
+extension NSPasteboard.PasteboardType {
+  /// A favorite dragged within the sidebar: its path.
+  static let favorite = NSPasteboard.PasteboardType("app.furet.favorite")
+}
 
 /// A sidebar entry: a section header, or a folder to open.
 final class SidebarItem: NSObject {
@@ -25,14 +31,28 @@ final class SidebarItem: NSObject {
   }
 }
 
-/// Source list of favorite folders and mounted volumes.
+/// Source list of favorite folders and mounted volumes. Folders dragged between favorites join
+/// them, favorites drag to a new place, and items dropped on a folder go into it, like Finder.
 final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
   let outline = NSOutlineView()
+  private let store: Store
   private(set) var sections: [SidebarItem] = []
   private var current: String?
   private var selecting = false
   /// A folder was picked.
   var didSelect: ((String) -> Void)?
+  /// Items dropped on a folder: move, copy or alias them into it.
+  var drop: ((_ paths: [String], _ folder: String, _ operation: NSDragOperation) -> Void)?
+
+  init(store: Store) {
+    self.store = store
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
+  private var favorites: SidebarItem? { sections.first }
 
   override func loadView() {
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("place"))
@@ -47,6 +67,9 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     outline.delegate = self
     outline.menu = NSMenu()
     outline.menu?.delegate = self
+    outline.registerForDraggedTypes([.favorite, .fileURL])
+    outline.setDraggingSourceOperationMask(.move, forLocal: true)
+    outline.draggingDestinationFeedbackStyle = .sourceList
 
     let scrollView = NSScrollView()
     scrollView.documentView = outline
@@ -61,6 +84,8 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     ] {
       center.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
     }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(volumesChanged), name: Favorites.didChange, object: nil)
     reloadSections()
   }
 
@@ -69,11 +94,14 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   }
 
   private func reloadSections() {
-    let favorites = Place.allCases.map { place in
+    // A favorite that is gone hides until it comes back, a disk plugged in again for one.
+    let favorites = Favorites.paths(store).filter { FileManager.default.fileExists(atPath: $0) }.map { path in
       SidebarItem(
-        title: FileManager.default.displayName(atPath: place.path),
-        path: place.path,
-        image: NSImage(systemSymbolName: place.symbol, accessibilityDescription: nil)
+        title: FileManager.default.displayName(atPath: path),
+        path: path,
+        image: NSImage(
+          systemSymbolName: Place.allCases.first { $0.path == path }?.symbol ?? "folder",
+          accessibilityDescription: nil)
       )
     }
     let volumes =
@@ -155,6 +183,70 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     didSelect?(path)
   }
 
+  // MARK: Drag and drop
+
+  func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+    guard let item = item as? SidebarItem, let path = item.path,
+      outlineView.parent(forItem: item) as? SidebarItem === favorites
+    else { return nil }
+    let writer = NSPasteboardItem()
+    writer.setString(path, forType: .favorite)
+    return writer
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView,
+    validateDrop info: any NSDraggingInfo,
+    proposedItem item: Any?,
+    proposedChildIndex index: Int
+  ) -> NSDragOperation {
+    guard let favorites else { return [] }
+    let target = item as? SidebarItem
+    let moving = info.draggingPasteboard.string(forType: .favorite) != nil
+    if !moving, index == NSOutlineViewDropOnItemIndex, let folder = target?.path {
+      return DropRules.operation(for: info, into: folder)
+    }
+    guard moving || DropRules.urls(info).allSatisfy({ Favorites.canAdd($0.path) }) else { return [] }
+    // Between favorites, or on one: the line goes above it.
+    if target === favorites, index >= 0 { return moving ? .move : .link }
+    guard let target, outlineView.parent(forItem: target) as? SidebarItem === favorites,
+      let row = favorites.children.firstIndex(of: target)
+    else { return [] }
+    outlineView.setDropItem(favorites, dropChildIndex: row)
+    return moving ? .move : .link
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView,
+    acceptDrop info: any NSDraggingInfo,
+    item: Any?,
+    childIndex index: Int
+  ) -> Bool {
+    if let moved = info.draggingPasteboard.string(forType: .favorite) {
+      Favorites.add([moved], at: favoritesIndex(index), store)
+      return true
+    }
+    let paths = DropRules.urls(info).map(\.path)
+    if index == NSOutlineViewDropOnItemIndex, let folder = (item as? SidebarItem)?.path {
+      let operation = DropRules.operation(for: info, into: folder)
+      guard !operation.isEmpty else { return false }
+      drop?(paths, folder, operation)
+      return true
+    }
+    Favorites.add(paths, at: favoritesIndex(index), store)
+    return true
+  }
+
+  /// A drop index among the shown favorites, in the stored list, which also holds the hidden ones.
+  private func favoritesIndex(_ index: Int) -> Int {
+    let shown = favorites?.children ?? []
+    let stored = Favorites.paths(store)
+    guard index < shown.count, let path = shown[index].path, let at = stored.firstIndex(of: path) else {
+      return stored.count
+    }
+    return at
+  }
+
   // MARK: Eject
 
   @objc private func ejectClicked(_ sender: NSView) {
@@ -181,10 +273,23 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     }
   }
 
+  @objc private func removeFavorite(_ sender: NSMenuItem) {
+    if let path = sender.representedObject as? String { Favorites.remove(path, store) }
+  }
+
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
-    guard let item = outline.item(atRow: outline.clickedRow) as? SidebarItem, item.ejectable, let path = item.path
-    else { return }
+    guard let item = outline.item(atRow: outline.clickedRow) as? SidebarItem, let path = item.path else { return }
+    if outline.parent(forItem: item) as? SidebarItem === favorites {
+      let remove = menu.addItem(
+        withTitle: String(localized: "Remove from Sidebar", bundle: .module),
+        action: #selector(removeFavorite(_:)),
+        keyEquivalent: ""
+      )
+      remove.target = self
+      remove.representedObject = path
+    }
+    guard item.ejectable else { return }
     let eject = menu.addItem(
       withTitle: String(localized: "Eject “\(item.title)”", bundle: .module),
       action: #selector(ejectFromMenu(_:)),

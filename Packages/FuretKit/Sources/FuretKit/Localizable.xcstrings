@@ -311,6 +311,16 @@
         }
       }
     },
+    "Add to Sidebar": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter à la barre latérale"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "fr": {
@@ -1097,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rétablir"
+          }
+        }
+      }
+    },
+    "Remove from Sidebar": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer de la barre latérale"
           }
         }
       }

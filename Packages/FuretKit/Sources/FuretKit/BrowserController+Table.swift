@@ -75,14 +75,19 @@ extension BrowserController: NSTableViewDataSource, NSTableViewDelegate {
   ) -> Bool {
     guard let target = index >= 0 ? row(index)?.path : listing?.dir() else { return false }
     let operation = DropRules.operation(for: info, into: target)
-    let paths = DropRules.urls(info).map(\.path)
+    guard !operation.isEmpty else { return false }
+    drop(DropRules.urls(info).map(\.path), into: target, operation: operation)
+    return true
+  }
+
+  /// What a drop in the list or on a sidebar folder does, with undo.
+  func drop(_ paths: [String], into target: String, operation: NSDragOperation) {
     switch operation {
     case .move: Task { await operations.move(paths, into: target) }
     case .copy: Task { await operations.copy(paths, into: target) }
     case .link: operations.makeAliases(paths, into: target)
-    default: return false
+    default: break
     }
-    return true
   }
 
   /// A folder row under the pointer, or else the folder shown (the whole table highlights).

@@ -12,7 +12,7 @@ use crate::{Sort, SortDirection, SortKey};
 
 pub use rusqlite::Error;
 
-const SCHEMA_VERSION: i32 = 4;
+const SCHEMA_VERSION: i32 = 5;
 /// Visited folders kept; the least recent go first.
 const MAX_VISITS: i64 = 2000;
 
@@ -116,6 +116,9 @@ impl Store {
     }
     if version < 4 {
       conn.execute_batch("ALTER TABLE session_tab ADD COLUMN second TEXT;")?;
+    }
+    if version < 5 {
+      conn.execute_batch("CREATE TABLE favorite (position INTEGER PRIMARY KEY, path TEXT NOT NULL);")?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     let downloads = std::env::home_dir().map(|home| normalize(&home.join("Downloads")));
@@ -315,6 +318,34 @@ impl Store {
   }
 
   /// Replaces the saved windows, frontmost first.
+  /// The sidebar's favorites in order, `None` until they are first changed: the UI shows its defaults.
+  pub fn favorites(&self) -> Result<Option<Vec<PathBuf>>, Error> {
+    if !self.flag("favorites")? {
+      return Ok(None);
+    }
+    let mut query = self
+      .conn
+      .prepare_cached("SELECT path FROM favorite ORDER BY position")?;
+    let paths = query
+      .query_map([], |row| Ok(PathBuf::from(row.get::<_, String>(0)?)))?
+      .collect::<Result<_, _>>()?;
+    Ok(Some(paths))
+  }
+
+  pub fn set_favorites(&self, paths: &[PathBuf]) -> Result<(), Error> {
+    let transaction = self.conn.unchecked_transaction()?;
+    transaction.execute("DELETE FROM favorite", [])?;
+    for (position, path) in paths.iter().enumerate() {
+      transaction.execute(
+        "INSERT INTO favorite (position, path) VALUES (?1, ?2)",
+        params![position as i64, path.to_string_lossy()],
+      )?;
+    }
+    self.set_flag("favorites", true)?;
+    transaction.commit()?;
+    Ok(())
+  }
+
   pub fn save_session(&self, windows: &[SessionWindow]) -> Result<(), Error> {
     let transaction = self.conn.unchecked_transaction()?;
     transaction.execute("DELETE FROM session_tab", [])?;
@@ -516,6 +547,17 @@ mod tests {
       store.folder_sort(Path::new("/a")).unwrap(),
       by(SortKey::Modified, false)
     );
+  }
+
+  #[test]
+  fn favorites_follow_the_defaults_until_changed() {
+    let store = Store::in_memory().unwrap();
+    assert_eq!(store.favorites().unwrap(), None);
+    let paths = [PathBuf::from("/b"), PathBuf::from("/a b")];
+    store.set_favorites(&paths).unwrap();
+    assert_eq!(store.favorites().unwrap(), Some(paths.to_vec()));
+    store.set_favorites(&[]).unwrap();
+    assert_eq!(store.favorites().unwrap(), Some(vec![]));
   }
 
   #[test]

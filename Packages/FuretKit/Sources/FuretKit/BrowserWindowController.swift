@@ -16,7 +16,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   private(set) var browser: BrowserController
   /// Left to right.
   private(set) var panes: [BrowserController]
-  let sidebar = SidebarController()
+  let sidebar: SidebarController
   let preview = PreviewController()
   private let paneSplit = NSSplitViewController()
   private var previewItem: NSSplitViewItem!
@@ -35,6 +35,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     self.app = app
     browser = BrowserController(options: app.options, store: app.store, pro: app.pro)
     panes = [browser]
+    sidebar = SidebarController(store: app.store)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -79,6 +80,9 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     sidebar.didSelect = { [weak self] path in
       guard let browser = self?.browser else { return }
       Task { await browser.navigate(to: path) }
+    }
+    sidebar.drop = { [weak self] paths, folder, operation in
+      self?.browser.drop(paths, into: folder, operation: operation)
     }
     configure(browser)
     browser.start(at: directory, launchTasks: launchTasks)

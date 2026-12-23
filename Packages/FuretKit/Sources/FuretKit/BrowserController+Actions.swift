@@ -151,6 +151,16 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     operations.makeAliases(targets(sender), into: dir)
   }
 
+  /// The selected folders, or the folder shown when nothing is selected.
+  @objc func addToSidebar(_ sender: Any?) {
+    Favorites.add(sidebarCandidates(sender), store)
+  }
+
+  private func sidebarCandidates(_ sender: Any?) -> [String] {
+    let paths = targets(sender)
+    return (paths.isEmpty ? dir.map { [$0] } ?? [] : paths).filter(Favorites.canAdd)
+  }
+
   @objc func moveToTrash(_ sender: Any?) {
     let paths = targets(sender)
     guard !paths.isEmpty else { return }
@@ -318,6 +328,8 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
         count > 1
         ? String(localized: "Rename \(count) Items…", bundle: .module) : String(localized: "Rename", bundle: .module)
       return count > 0
+    case #selector(addToSidebar(_:)):
+      return !sidebarCandidates(menuItem).isEmpty
     case #selector(copyToOtherPane(_:)), #selector(moveToOtherPane(_:)):
       return count > 0 && otherPane() != nil
     case #selector(getInfo(_:)):
@@ -416,6 +428,9 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     if canCompress(paths) { add(String(localized: "Compress", bundle: .module), #selector(compress(_:))) }
     add(String(localized: "Duplicate", bundle: .module), #selector(duplicateSelection(_:)))
     add(String(localized: "Make Alias", bundle: .module), #selector(makeAlias(_:)))
+    if paths.allSatisfy(Favorites.canAdd) {
+      add(String(localized: "Add to Sidebar", bundle: .module), #selector(addToSidebar(_:)))
+    }
     if otherPane() != nil {
       menu.addItem(.separator())
       add(String(localized: "Copy to Other Pane", bundle: .module), #selector(copyToOtherPane(_:)))
