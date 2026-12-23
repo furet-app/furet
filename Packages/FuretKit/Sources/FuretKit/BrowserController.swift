@@ -673,8 +673,13 @@ final class BrowserController: NSViewController {
     }
   }
 
+  /// What Finder shows: the space for important use, purgeable files counted. Other volumes than
+  /// the startup disk report 0 for it, so they show the plain free space.
   nonisolated private static func availableCapacity(_ dir: String) -> Int64? {
-    let values = try? URL(fileURLWithPath: dir).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-    return values?.volumeAvailableCapacityForImportantUsage
+    let values = try? URL(fileURLWithPath: dir).resourceValues(forKeys: [
+      .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+    ])
+    if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+    return values?.volumeAvailableCapacity.map(Int64.init)
   }
 }
