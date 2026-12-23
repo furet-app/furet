@@ -891,6 +891,25 @@ pub fn move_items(sources: Vec<String>, into: String) -> Outcome {
   outcome(ops::move_items(&paths(sources), Path::new(&into)))
 }
 
+/// A source whose name is taken in the destination: the UI asks whether to replace `existing`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Clash {
+  pub source: String,
+  pub existing: String,
+}
+
+/// The sources of a copy or move into `into` that would land on an item already there.
+#[uniffi::export]
+pub fn clashes(sources: Vec<String>, into: String) -> Vec<Clash> {
+  ops::clashes(&paths(sources), Path::new(&into))
+    .iter()
+    .map(|clash| Clash {
+      source: string(&clash.source),
+      existing: string(&clash.existing),
+    })
+    .collect()
+}
+
 /// Moves one item to an exact free path: undoes a move.
 #[uniffi::export]
 pub fn move_item_to(source: String, destination: String) -> Result<(), FuretError> {

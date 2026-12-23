@@ -111,6 +111,9 @@ final class BrowserController: NSViewController {
     let operations = FileOperations(undoManager: undoStack)
     operations.didChange = { [weak self] select in self?.requestReload(select: select) }
     operations.didFail = { [weak self] message in self?.showError(message) }
+    operations.resolve = { [weak self] clash, remaining, moving in
+      await self?.ask(about: clash, remaining: remaining, moving: moving)
+    }
     return operations
   }()
 
@@ -633,6 +636,35 @@ final class BrowserController: NSViewController {
       alert.beginSheetModal(for: window)
     } else {
       log.error("\(alert.messageText, privacy: .public) \(alert.informativeText, privacy: .public)")
+    }
+  }
+
+  /// Finder's prompt for an item that lands on a taken name. The replaced item goes to the Trash.
+  func ask(about clash: Clash, remaining: Int, moving: Bool) async -> ClashAnswer? {
+    guard let window = view.window else { return ClashAnswer(choice: .keepBoth, applyToAll: true) }
+    let alert = NSAlert()
+    let name = (clash.existing as NSString).lastPathComponent
+    alert.messageText = String(localized: "An item named “\(name)” already exists in this location.", bundle: .module)
+    alert.informativeText =
+      moving
+      ? String(
+        localized: "Do you want to replace it with the one you’re moving? It goes to the Trash.", bundle: .module)
+      : String(
+        localized: "Do you want to replace it with the one you’re copying? It goes to the Trash.", bundle: .module)
+    alert.icon = NSWorkspace.shared.icon(forFile: clash.source)
+    alert.addButton(withTitle: String(localized: "Replace", bundle: .module))
+    alert.addButton(withTitle: String(localized: "Stop", bundle: .module)).keyEquivalent = "\u{1b}"
+    alert.addButton(withTitle: String(localized: "Keep Both", bundle: .module))
+    if remaining > 1 {
+      alert.showsSuppressionButton = true
+      alert.suppressionButton?.title = String(localized: "Apply to All", bundle: .module)
+    }
+    let response = await alert.beginSheetModal(for: window)
+    let applyToAll = alert.suppressionButton?.state == .on
+    switch response {
+    case .alertFirstButtonReturn: return ClashAnswer(choice: .replace, applyToAll: applyToAll)
+    case .alertThirdButtonReturn: return ClashAnswer(choice: .keepBoth, applyToAll: applyToAll)
+    default: return nil
     }
   }
 

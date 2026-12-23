@@ -321,6 +321,26 @@
         }
       }
     },
+    "An item named “%@” already exists in this location.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un élément nommé « %@ » existe déjà à cet emplacement."
+          }
+        }
+      }
+    },
+    "Apply to All": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appliquer à tous"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "fr": {
@@ -527,6 +547,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dimensions :"
+          }
+        }
+      }
+    },
+    "Do you want to replace it with the one you’re copying? It goes to the Trash.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voulez-vous le remplacer par celui que vous copiez ? Il ira dans la corbeille."
+          }
+        }
+      }
+    },
+    "Do you want to replace it with the one you’re moving? It goes to the Trash.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voulez-vous le remplacer par celui que vous déplacez ? Il ira dans la corbeille."
           }
         }
       }
@@ -827,6 +867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Masquer les autres"
+          }
+        }
+      }
+    },
+    "Keep Both": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver les deux"
           }
         }
       }
@@ -1161,6 +1211,16 @@
         }
       }
     },
+    "Replace": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer"
+          }
+        }
+      }
+    },
     "Replace Text": {
       "localizations": {
         "fr": {
@@ -1427,6 +1487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Commencer à :"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter"
           }
         }
       }

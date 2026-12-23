@@ -1,5 +1,6 @@
 //! File operations with Finder's naming: a copy into its own folder is "name copy",
-//! a clash elsewhere keeps both as "name 2". Nothing is ever overwritten.
+//! a clash elsewhere keeps both as "name 2". Nothing is ever overwritten: to replace an
+//! item, the UI moves it to the Trash first.
 //!
 //! Each operation reports what it did, item by item, so the UI can undo exactly that.
 
@@ -42,6 +43,36 @@ pub fn move_items(sources: &[PathBuf], into: &Path) -> Outcome {
     move_item(source, &destination)?;
     Ok(Some(destination))
   })
+}
+
+/// A source whose name is already taken in the destination folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clash {
+  pub source: PathBuf,
+  pub existing: PathBuf,
+}
+
+/// The sources of a copy or move into `into` whose name is taken there, for the UI to ask
+/// whether to replace. Left out, so they keep both: items going to their own folder, an item
+/// that is the source itself or holds it, and a name already claimed by an earlier source.
+pub fn clashes(sources: &[PathBuf], into: &Path) -> Vec<Clash> {
+  let mut names = std::collections::HashSet::new();
+  sources
+    .iter()
+    .filter_map(|source| {
+      let name = source.file_name()?;
+      if source.parent() == Some(into) || into.starts_with(source) || !names.insert(name.to_owned()) {
+        return None;
+      }
+      let existing = into.join(name);
+      existing.symlink_metadata().ok()?;
+      let replaceable = !same_file(source, &existing) && !source.starts_with(&existing);
+      replaceable.then(|| Clash {
+        source: source.clone(),
+        existing,
+      })
+    })
+    .collect()
 }
 
 /// Moves one item to an exact path, which must be free: the inverse of a move or copy, for undo.
@@ -244,6 +275,39 @@ mod tests {
     assert_eq!(outcome.done[0].destination, b.path().join("notes 2.txt"));
     assert_eq!(fs::read_to_string(b.path().join("notes.txt")).unwrap(), "old");
     assert!(names(a.path()).is_empty());
+  }
+
+  #[test]
+  fn clashes_are_the_taken_names_that_can_be_replaced() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for name in ["notes.txt", "photo.jpg", "new.txt"] {
+      fs::write(a.path().join(name), "").unwrap();
+    }
+    fs::create_dir_all(b.path().join("notes.txt/inner")).unwrap();
+    fs::write(b.path().join("photo.jpg"), "").unwrap();
+    fs::write(b.path().join("notes.txt/inner/notes.txt"), "").unwrap();
+    let sources = [
+      a.path().join("notes.txt"),
+      a.path().join("new.txt"),
+      b.path().join("photo.jpg"),
+      b.path().join("notes.txt/inner/notes.txt"),
+      a.path().join("photo.jpg"),
+    ];
+    assert_eq!(
+      clashes(&sources, b.path()),
+      [
+        Clash {
+          source: a.path().join("notes.txt"),
+          existing: b.path().join("notes.txt"),
+        },
+        Clash {
+          source: a.path().join("photo.jpg"),
+          existing: b.path().join("photo.jpg"),
+        }
+      ]
+    );
+    // The item that holds the source can't be replaced by it.
+    assert!(clashes(&sources[3..4], b.path()).is_empty());
   }
 
   #[test]

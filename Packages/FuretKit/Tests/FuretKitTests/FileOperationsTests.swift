@@ -145,6 +145,71 @@ struct FileOperationsTests {
     #expect(try trashCount() == 0)
   }
 
+  private func size(_ name: String) throws -> Int? {
+    try FileManager.default.attributesOfItem(atPath: folder.path + "/" + name)[.size] as? Int
+  }
+
+  /// Puts a 2-byte "a.txt" and "b.txt" in dest, and answers each clash with the next of `answers`.
+  private func clashing(_ answers: [ClashAnswer?]) throws -> Asked {
+    for name in ["a.txt", "b.txt"] {
+      try Data(count: 2).write(to: URL(fileURLWithPath: folder.path + "/dest/" + name))
+    }
+    let asked = Asked()
+    operations.resolve = { clash, remaining, _ in
+      asked.names.append((clash.source as NSString).lastPathComponent)
+      asked.remaining.append(remaining)
+      return answers[asked.names.count - 1]
+    }
+    return asked
+  }
+
+  final class Asked {
+    var names: [String] = []
+    var remaining: [Int] = []
+  }
+
+  @Test func replacingTrashesTheItemThereAndUndoPutsItBack() async throws {
+    let asked = try clashing([ClashAnswer(choice: .replace)])
+    await operations.copy([folder.path + "/a.txt"], into: folder.path + "/dest")
+    #expect(asked.names == ["a.txt"] && asked.remaining == [1])
+    #expect(try size("dest/a.txt") == 3)
+    #expect(try trashCount() == 1)
+    #expect(changes.selected.last == [folder.path + "/dest/a.txt"])
+
+    undo.undo()
+    #expect(try size("dest/a.txt") == 2)
+    #expect(try trashCount() == 1)
+
+    undo.redo()
+    #expect(try size("dest/a.txt") == 3)
+    #expect(try trashCount() == 1)
+  }
+
+  @Test func applyToAllAnswersTheOtherClashes() async throws {
+    let asked = try clashing([ClashAnswer(choice: .keepBoth, applyToAll: true)])
+    await operations.move([folder.path + "/a.txt", folder.path + "/b.txt"], into: folder.path + "/dest")
+    #expect(asked.remaining == [2])
+    #expect(exists("dest/a 2.txt") && exists("dest/b 2.txt") && !exists("a.txt"))
+    #expect(try trashCount() == 0)
+  }
+
+  @Test func eachClashIsAskedUntilApplyToAll() async throws {
+    let asked = try clashing([ClashAnswer(choice: .keepBoth), ClashAnswer(choice: .replace)])
+    await operations.move([folder.path + "/a.txt", folder.path + "/b.txt"], into: folder.path + "/dest")
+    #expect(asked.names == ["a.txt", "b.txt"] && asked.remaining == [2, 1])
+    #expect(try size("dest/b.txt") == 1 && exists("dest/a 2.txt"))
+
+    undo.undo()
+    #expect(try size("dest/b.txt") == 2 && exists("a.txt") && exists("b.txt") && !exists("dest/a 2.txt"))
+  }
+
+  @Test func stoppingChangesNothing() async throws {
+    _ = try clashing([ClashAnswer(choice: .keepBoth), nil])
+    await operations.copy([folder.path + "/a.txt", folder.path + "/b.txt"], into: folder.path + "/dest")
+    #expect(try size("dest/a.txt") == 2 && !exists("dest/a 2.txt"))
+    #expect(!undo.canUndo && changes.selected.isEmpty)
+  }
+
   @Test func partialFailureKeepsWhatWasDone() async throws {
     await operations.copy([folder.path + "/a.txt", folder.path + "/missing"], into: folder.path + "/dest")
     #expect(exists("dest/a.txt"))

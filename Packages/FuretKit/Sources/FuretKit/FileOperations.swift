@@ -14,6 +14,13 @@ enum FileStep: Equatable {
   case trash(path: String)
 }
 
+/// What to do with an item whose name is taken where it goes, and whether for every such item.
+struct ClashAnswer: Equatable {
+  enum Choice { case replace, keepBoth }
+  var choice: Choice
+  var applyToAll = false
+}
+
 /// Runs file operations through furet-core off the main thread and records each one on the
 /// undo stack, Finder-style: undoing a copy trashes the copies, undoing a trash puts items back.
 final class FileOperations {
@@ -27,21 +34,68 @@ final class FileOperations {
   /// After any change on disk: the paths to select once the folder is read again.
   var didChange: (_ select: [String]) -> Void = { _ in }
   var didFail: (_ message: String) -> Void = { _ in }
+  /// Asks what to do when a copy or move lands on a taken name; nil stops before anything happens.
+  /// `remaining` counts this clash and the ones after it.
+  var resolve: (_ clash: Clash, _ remaining: Int, _ moving: Bool) async -> ClashAnswer? = { _, _, _ in
+    ClashAnswer(choice: .keepBoth, applyToAll: true)
+  }
 
   init(undoManager: UndoManager) {
     self.undoManager = undoManager
   }
 
   func copy(_ paths: [String], into dir: String) async {
-    let outcome = await Task.detached { copyItems(sources: paths, into: dir) }.value
-    finish(outcome, action: String(localized: "Copy", bundle: .module)) { .trash(path: $0.destination) }
+    await transfer(paths, into: dir, moving: false)
   }
 
   func move(_ paths: [String], into dir: String) async {
-    let outcome = await Task.detached { moveItems(sources: paths, into: dir) }.value
-    finish(outcome, action: String(localized: "Move", bundle: .module)) {
-      .move(from: $0.destination, to: $0.source)
+    await transfer(paths, into: dir, moving: true)
+  }
+
+  /// A replaced item goes to the Trash just before the one replacing it lands, so a failure
+  /// midway leaves the others in place, and undo puts it back.
+  private func transfer(_ paths: [String], into dir: String, moving: Bool) async {
+    let found = await Task.detached { clashes(sources: paths, into: dir) }.value
+    var replacing: [String: String] = [:]
+    var answer: ClashAnswer?
+    for (index, clash) in found.enumerated() {
+      if answer?.applyToAll != true {
+        guard let asked = await resolve(clash, found.count - index, moving) else { return }
+        answer = asked
+      }
+      if answer?.choice == .replace { replacing[clash.source] = clash.existing }
     }
+    let trashItem = trashItem
+    let replacements = replacing
+    let result = await Task.detached { () -> (undo: [FileStep], done: [String], error: String?) in
+      var undo: [FileStep] = []
+      var done: [String] = []
+      for path in paths {
+        if let existing = replacements[path] {
+          do {
+            let landed = try trashItem(URL(fileURLWithPath: existing))
+            undo.insert(.move(from: landed.path, to: existing), at: 0)
+          } catch {
+            return (undo, done, error.localizedDescription)
+          }
+        }
+        let outcome = moving ? moveItems(sources: [path], into: dir) : copyItems(sources: [path], into: dir)
+        for transfer in outcome.done {
+          undo.insert(
+            moving ? .move(from: transfer.destination, to: transfer.source) : .trash(path: transfer.destination),
+            at: 0
+          )
+          done.append(transfer.destination)
+        }
+        if let error = outcome.error { return (undo, done, error) }
+      }
+      return (undo, done, nil)
+    }.value
+    register(
+      result.undo,
+      action: moving ? String(localized: "Move", bundle: .module) : String(localized: "Copy", bundle: .module))
+    if let error = result.error { didFail(error) }
+    didChange(result.done)
   }
 
   /// Copies each item next to itself as "name copy".

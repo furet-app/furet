@@ -76,7 +76,7 @@
       go <path>              opens a folder in the current tab
       select [name]          selects a row by name, or nothing
       menu <title|action>    runs a menu item, by its title or its action ("newWindowForTab:")
-      press <name>           clicks the first button of the front window whose identifier, accessibility
+      press <name>           clicks the first button of the front window (or its sheet) whose identifier, accessibility
                              label or title is <name> ("Eject “Disk”"), like a click
       pick <item>            chooses <item> in the front window's pop-up button that has it
       key <combo>            sends a key: cmd+t, cmd+shift+g, down, return, escape, tab, space, delete
@@ -361,9 +361,9 @@
         }
         return view.subviews.lazy.compactMap(find(in:)).first
       }
-      let window = try NSApp.orderedWindows.first(where: \.isVisible) ?? currentTab().window
-      guard let root = window?.contentView, let button = find(in: root) else {
-        throw ControlError(description: "no button \(name) in the front window")
+      let front = try NSApp.orderedWindows.first(where: \.isVisible) ?? currentTab().window
+      guard let root = (front?.attachedSheet ?? front)?.contentView, let button = find(in: root) else {
+        throw ControlError(description: "no button \(name) in the front window or its sheet")
       }
       button.performClick(nil)
       return "ok"
