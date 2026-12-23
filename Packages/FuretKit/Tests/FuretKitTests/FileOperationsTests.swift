@@ -210,6 +210,23 @@ struct FileOperationsTests {
     #expect(!undo.canUndo && changes.selected.isEmpty)
   }
 
+  @Test func aCopyIsAJobUntilItEnds() async throws {
+    let operations = operations
+    var counts: [Int] = []
+    operations.jobsDidChange = { counts.append(operations.jobs.count) }
+    await operations.copy([folder.path + "/a.txt"], into: folder.path + "/dest")
+    #expect(counts == [1, 0])
+    #expect(exists("dest/a.txt"))
+  }
+
+  @Test func cancellingStopsWithoutAnErrorOrAnUndo() async throws {
+    let operations = operations
+    operations.jobsDidChange = { operations.cancelJobs() }
+    await operations.move([folder.path + "/a.txt", folder.path + "/b.txt"], into: folder.path + "/dest")
+    #expect(exists("a.txt") && exists("b.txt") && !exists("dest/a.txt"))
+    #expect(changes.failures.isEmpty && !undo.canUndo)
+  }
+
   @Test func partialFailureKeepsWhatWasDone() async throws {
     await operations.copy([folder.path + "/a.txt", folder.path + "/missing"], into: folder.path + "/dest")
     #expect(exists("dest/a.txt"))

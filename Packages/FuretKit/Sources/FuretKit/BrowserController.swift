@@ -64,6 +64,7 @@ final class BrowserController: NSViewController {
   let scrollView = NSScrollView()
   let pathControl = NSPathControl()
   let statusLabel = NSTextField(labelWithString: "")
+  let transferStatus = TransferStatus()
 
   private(set) var listing: Listing?
   private(set) var sortKey = SortKey.name
@@ -111,6 +112,7 @@ final class BrowserController: NSViewController {
     let operations = FileOperations(undoManager: undoStack)
     operations.didChange = { [weak self] select in self?.requestReload(select: select) }
     operations.didFail = { [weak self] message in self?.showError(message) }
+    operations.jobsDidChange = { [weak self] in self?.transferStatus.jobsDidChange() }
     operations.resolve = { [weak self] clash, remaining, moving in
       await self?.ask(about: clash, remaining: remaining, moving: moving)
     }
@@ -181,7 +183,10 @@ final class BrowserController: NSViewController {
     statusLabel.textColor = .secondaryLabelColor
     statusLabel.lineBreakMode = .byTruncatingTail
     statusLabel.setContentHuggingPriority(.required, for: .horizontal)
-    bottomBar.setViews([pathControl, statusLabel], in: .leading)
+    transferStatus.jobs = { [weak self] in self?.operations.jobs ?? [] }
+    transferStatus.stop = { [weak self] in self?.operations.cancelJobs() }
+    transferStatus.didShow = { [weak self] shown in self?.statusLabel.isHidden = shown }
+    bottomBar.setViews([pathControl, statusLabel, transferStatus], in: .leading)
     bottomBar.alphaValue = isActive ? 1 : 0.5
     bottomBar.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 4, right: 12)
     bottomBar.spacing = 12

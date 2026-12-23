@@ -2,11 +2,14 @@
 //! a clash elsewhere keeps both as "name 2". Nothing is ever overwritten: to replace an
 //! item, the UI moves it to the Trash first.
 //!
-//! Each operation reports what it did, item by item, so the UI can undo exactly that.
+//! Each operation reports what it did, item by item, so the UI can undo exactly that, and
+//! its progress, which another thread reads and can cancel.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transfer {
@@ -15,32 +18,89 @@ pub struct Transfer {
 }
 
 /// What a batch did before it stopped: `error` is the failure that stopped it, if any.
+/// A cancelled batch has no error.
 #[derive(Debug, Default)]
 pub struct Outcome {
   pub done: Vec<Transfer>,
   pub error: Option<io::Error>,
+  pub cancelled: bool,
+}
+
+/// How far a copy or move has gone. Bytes count only what is copied: a move within a
+/// volume copies nothing, a clone counts its whole size at once.
+#[derive(Debug, Default)]
+pub struct Progress {
+  pub total: AtomicU64,
+  pub copied: AtomicU64,
+  pub counted: AtomicBool,
+  cancelled: AtomicBool,
+  current: Mutex<Option<PathBuf>>,
+}
+
+impl Progress {
+  /// Stops the operation at its next file or block; what it left half done is removed.
+  pub fn cancel(&self) {
+    self.cancelled.store(true, Ordering::Relaxed);
+  }
+
+  pub fn is_cancelled(&self) -> bool {
+    self.cancelled.load(Ordering::Relaxed)
+  }
+
+  /// The source being copied or moved.
+  pub fn current(&self) -> Option<PathBuf> {
+    self
+      .current
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
+      .clone()
+  }
+
+  /// Adds to `total` the bytes a copy or move of `sources` into `into` will copy.
+  pub fn count(&self, sources: &[PathBuf], into: &Path, moving: bool) {
+    for source in sources {
+      if self.is_cancelled() {
+        return;
+      }
+      if !moving || crosses_devices(source, into) {
+        self.total.fetch_add(bytes(source, self), Ordering::Relaxed);
+      }
+    }
+    self.counted.store(true, Ordering::Relaxed);
+  }
+
+  fn check(&self) -> io::Result<()> {
+    if self.is_cancelled() {
+      return Err(cancelled());
+    }
+    Ok(())
+  }
+}
+
+fn cancelled() -> io::Error {
+  io::Error::new(io::ErrorKind::Interrupted, "cancelled")
 }
 
 /// Copies `sources` into the folder `into`.
-pub fn copy(sources: &[PathBuf], into: &Path) -> Outcome {
-  batch(sources, into, |source, into| {
+pub fn copy(sources: &[PathBuf], into: &Path, progress: &Progress) -> Outcome {
+  batch(sources, into, progress, |source, into| {
     check_not_inside(source, into)?;
     let duplicate = source.parent() == Some(into);
     let destination = available_path(into, file_name(source)?, duplicate);
-    copy_recursive(source, &destination)?;
+    copy_item(source, &destination, progress)?;
     Ok(Some(destination))
   })
 }
 
 /// Moves `sources` into the folder `into`; items already there are skipped.
-pub fn move_items(sources: &[PathBuf], into: &Path) -> Outcome {
-  batch(sources, into, |source, into| {
+pub fn move_items(sources: &[PathBuf], into: &Path, progress: &Progress) -> Outcome {
+  batch(sources, into, progress, |source, into| {
     if source.parent() == Some(into) {
       return Ok(None);
     }
     check_not_inside(source, into)?;
     let destination = available_path(into, file_name(source)?, false);
-    move_item(source, &destination)?;
+    move_item(source, &destination, progress)?;
     Ok(Some(destination))
   })
 }
@@ -80,7 +140,7 @@ pub fn move_to(source: &Path, destination: &Path) -> io::Result<()> {
   if destination.symlink_metadata().is_ok() {
     return Err(io::Error::new(io::ErrorKind::AlreadyExists, "the destination exists"));
   }
-  move_item(source, destination)
+  move_item(source, destination, &Progress::default())
 }
 
 /// Renames `path` in place. A case-only change is allowed on case-insensitive volumes.
@@ -133,16 +193,22 @@ pub fn available_path(dir: &Path, name: &str, duplicate: bool) -> PathBuf {
 fn batch(
   sources: &[PathBuf],
   into: &Path,
+  progress: &Progress,
   mut each: impl FnMut(&Path, &Path) -> io::Result<Option<PathBuf>>,
 ) -> Outcome {
   let mut outcome = Outcome::default();
   for source in sources {
-    match each(source, into) {
+    *progress.current.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(source.clone());
+    match progress.check().and_then(|()| each(source, into)) {
       Ok(Some(destination)) => outcome.done.push(Transfer {
         source: source.clone(),
         destination,
       }),
       Ok(None) => {}
+      Err(_) if progress.is_cancelled() => {
+        outcome.cancelled = true;
+        break;
+      }
       Err(error) => {
         outcome.error = Some(error);
         break;
@@ -152,19 +218,29 @@ fn batch(
   outcome
 }
 
-fn move_item(source: &Path, destination: &Path) -> io::Result<()> {
+fn move_item(source: &Path, destination: &Path, progress: &Progress) -> io::Result<()> {
   match fs::rename(source, destination) {
     Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-      copy_recursive(source, destination)?;
+      copy_item(source, destination, progress)?;
       remove_recursive(source)
     }
     result => result,
   }
 }
 
-/// Copies a file, a symlink (as a link) or a whole folder. `fs::copy` keeps
-/// permissions, and on macOS clones on APFS and keeps extended attributes.
-fn copy_recursive(source: &Path, destination: &Path) -> io::Result<()> {
+/// Copies to a free path, and removes what it copied if it fails or is cancelled.
+fn copy_item(source: &Path, destination: &Path, progress: &Progress) -> io::Result<()> {
+  copy_recursive(source, destination, progress).inspect_err(|error| {
+    // Someone else's item took the name first: not ours to remove.
+    if error.kind() != io::ErrorKind::AlreadyExists {
+      let _ = remove_recursive(destination);
+    }
+  })
+}
+
+/// Copies a file, a symlink (as a link) or a whole folder, keeping permissions.
+fn copy_recursive(source: &Path, destination: &Path, progress: &Progress) -> io::Result<()> {
+  progress.check()?;
   let metadata = source.symlink_metadata()?;
   if metadata.is_symlink() {
     symlink(&fs::read_link(source)?, destination)
@@ -172,12 +248,75 @@ fn copy_recursive(source: &Path, destination: &Path) -> io::Result<()> {
     fs::create_dir(destination)?;
     for entry in fs::read_dir(source)? {
       let entry = entry?;
-      copy_recursive(&entry.path(), &destination.join(entry.file_name()))?;
+      copy_recursive(&entry.path(), &destination.join(entry.file_name()), progress)?;
     }
     fs::set_permissions(destination, metadata.permissions())
   } else {
-    fs::copy(source, destination).map(|_| ())
+    copy_file(source, destination, metadata.len(), progress)
   }
+}
+
+/// copyfile(3) clones on APFS and keeps extended attributes and ACLs, like Finder, and
+/// reports each block it writes.
+#[cfg(target_os = "macos")]
+fn copy_file(source: &Path, destination: &Path, size: u64, progress: &Progress) -> io::Result<()> {
+  let before = progress.copied.load(Ordering::Relaxed);
+  crate::copyfile::copy(source, destination, &|copied| {
+    progress.copied.store(before + copied, Ordering::Relaxed);
+    !progress.is_cancelled()
+  })
+  .map_err(|error| if progress.is_cancelled() { cancelled() } else { error })?;
+  progress.copied.store(before + size, Ordering::Relaxed);
+  Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn copy_file(source: &Path, destination: &Path, _size: u64, progress: &Progress) -> io::Result<()> {
+  use std::io::{Read, Write};
+  let mut from = fs::File::open(source)?;
+  let permissions = from.metadata()?.permissions();
+  let mut to = fs::File::options().write(true).create_new(true).open(destination)?;
+  let mut buffer = vec![0; 1 << 20];
+  loop {
+    progress.check()?;
+    let read = from.read(&mut buffer)?;
+    if read == 0 {
+      break;
+    }
+    to.write_all(&buffer[..read])?;
+    progress.copied.fetch_add(read as u64, Ordering::Relaxed);
+  }
+  fs::set_permissions(destination, permissions)
+}
+
+/// What a copy of `path` writes: the size of its files, links and folders aside.
+fn bytes(path: &Path, progress: &Progress) -> u64 {
+  let Ok(metadata) = path.symlink_metadata() else {
+    return 0;
+  };
+  if !metadata.is_dir() {
+    return if metadata.is_file() { metadata.len() } else { 0 };
+  }
+  let Ok(entries) = fs::read_dir(path) else { return 0 };
+  entries
+    .flatten()
+    .take_while(|_| !progress.is_cancelled())
+    .map(|entry| bytes(&entry.path(), progress))
+    .sum()
+}
+
+#[cfg(unix)]
+fn crosses_devices(source: &Path, into: &Path) -> bool {
+  use std::os::unix::fs::MetadataExt;
+  match (source.symlink_metadata(), into.metadata()) {
+    (Ok(source), Ok(into)) => source.dev() != into.dev(),
+    _ => false,
+  }
+}
+
+#[cfg(not(unix))]
+fn crosses_devices(_source: &Path, _into: &Path) -> bool {
+  true
 }
 
 fn remove_recursive(path: &Path) -> io::Result<()> {
@@ -260,7 +399,7 @@ mod tests {
     let photo = dir.path().join("photo.jpg");
     fs::write(&photo, "x").unwrap();
     for _ in 0..2 {
-      let outcome = copy(std::slice::from_ref(&photo), dir.path());
+      let outcome = copy(std::slice::from_ref(&photo), dir.path(), &Progress::default());
       assert!(outcome.error.is_none());
     }
     assert_eq!(names(dir.path()), ["photo copy 2.jpg", "photo copy.jpg", "photo.jpg"]);
@@ -271,7 +410,7 @@ mod tests {
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     fs::write(a.path().join("notes.txt"), "new").unwrap();
     fs::write(b.path().join("notes.txt"), "old").unwrap();
-    let outcome = move_items(&[a.path().join("notes.txt")], b.path());
+    let outcome = move_items(&[a.path().join("notes.txt")], b.path(), &Progress::default());
     assert_eq!(outcome.done[0].destination, b.path().join("notes 2.txt"));
     assert_eq!(fs::read_to_string(b.path().join("notes.txt")).unwrap(), "old");
     assert!(names(a.path()).is_empty());
@@ -317,11 +456,59 @@ mod tests {
     fs::create_dir_all(project.join("src")).unwrap();
     fs::write(project.join("src/main.rs"), "fn main() {}").unwrap();
     symlink(Path::new("src/main.rs"), &project.join("entry")).unwrap();
-    let outcome = copy(std::slice::from_ref(&project), b.path());
+    let outcome = copy(std::slice::from_ref(&project), b.path(), &Progress::default());
     assert!(outcome.error.is_none());
     let copy = b.path().join("project");
     assert_eq!(fs::read_to_string(copy.join("src/main.rs")).unwrap(), "fn main() {}");
     assert_eq!(fs::read_link(copy.join("entry")).unwrap(), Path::new("src/main.rs"));
+  }
+
+  #[test]
+  fn copies_report_the_bytes_counted_ahead() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let folder = a.path().join("folder");
+    fs::create_dir_all(folder.join("inner")).unwrap();
+    fs::write(folder.join("one.txt"), "12345").unwrap();
+    fs::write(folder.join("inner/two.txt"), "123").unwrap();
+    let progress = Progress::default();
+    let sources = [folder.clone()];
+    progress.count(&sources, b.path(), false);
+    assert_eq!(progress.total.load(Ordering::Relaxed), 8);
+    assert!(progress.counted.load(Ordering::Relaxed));
+    copy(&sources, b.path(), &progress);
+    assert_eq!(progress.copied.load(Ordering::Relaxed), 8);
+    assert_eq!(progress.current(), Some(folder.clone()));
+
+    // A move within the volume renames: nothing to copy.
+    let moving = Progress::default();
+    moving.count(&sources, b.path(), true);
+    assert_eq!(moving.total.load(Ordering::Relaxed), 0);
+  }
+
+  #[test]
+  fn a_cancelled_copy_stops_without_an_error() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(a.path().join("a.txt"), "").unwrap();
+    let progress = Progress::default();
+    progress.cancel();
+    let outcome = copy(&[a.path().join("a.txt")], b.path(), &progress);
+    assert!(outcome.cancelled && outcome.error.is_none() && outcome.done.is_empty());
+    assert!(names(b.path()).is_empty());
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_failed_copy_leaves_nothing_half_done() {
+    use std::os::unix::fs::PermissionsExt;
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let folder = a.path().join("folder");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("a.txt"), "a").unwrap();
+    fs::write(folder.join("locked.txt"), "b").unwrap();
+    fs::set_permissions(folder.join("locked.txt"), fs::Permissions::from_mode(0o000)).unwrap();
+    let outcome = copy(&[folder], b.path(), &Progress::default());
+    assert!(outcome.error.is_some() && !outcome.cancelled);
+    assert!(names(b.path()).is_empty());
   }
 
   #[test]
@@ -330,7 +517,11 @@ mod tests {
     let (file, folder) = (dir.path().join("a.txt"), dir.path().join("folder"));
     fs::write(&file, "").unwrap();
     fs::create_dir_all(folder.join("inner")).unwrap();
-    let outcome = move_items(&[file.clone(), folder.clone()], &folder.join("inner"));
+    let outcome = move_items(
+      &[file.clone(), folder.clone()],
+      &folder.join("inner"),
+      &Progress::default(),
+    );
     assert_eq!(outcome.done.len(), 1);
     assert_eq!(outcome.done[0].source, file);
     assert_eq!(outcome.error.unwrap().kind(), io::ErrorKind::InvalidInput);
@@ -340,7 +531,7 @@ mod tests {
   fn moving_into_the_same_folder_does_nothing() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.txt"), "").unwrap();
-    let outcome = move_items(&[dir.path().join("a.txt")], dir.path());
+    let outcome = move_items(&[dir.path().join("a.txt")], dir.path(), &Progress::default());
     assert!(outcome.done.is_empty() && outcome.error.is_none());
   }
 

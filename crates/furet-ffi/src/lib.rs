@@ -872,23 +872,66 @@ pub struct Transfer {
   pub destination: String,
 }
 
-/// What a batch did before it stopped, and why it stopped if it did.
+/// What a batch did before it stopped, and why it stopped if it did: an error, or a cancel.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Outcome {
   pub done: Vec<Transfer>,
   pub error: Option<String>,
+  pub cancelled: bool,
 }
 
-/// Copies into the folder `into`: "name copy" in its own folder, "name 2" on a clash elsewhere.
-#[uniffi::export]
-pub fn copy_items(sources: Vec<String>, into: String) -> Outcome {
-  outcome(ops::copy(&paths(sources), Path::new(&into)))
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct JobProgress {
+  /// Bytes to copy, once `counted`.
+  pub total: u64,
+  pub copied: u64,
+  pub counted: bool,
+  /// The item being copied or moved.
+  pub current: Option<String>,
+  pub cancelled: bool,
 }
 
-/// Moves into the folder `into`, keeping both on a clash; items already there are skipped.
+/// Copies and moves that run on a background thread while another reads their progress and
+/// can cancel them.
+#[derive(uniffi::Object, Default)]
+pub struct FileJob(ops::Progress);
+
 #[uniffi::export]
-pub fn move_items(sources: Vec<String>, into: String) -> Outcome {
-  outcome(ops::move_items(&paths(sources), Path::new(&into)))
+impl FileJob {
+  #[uniffi::constructor]
+  pub fn new() -> Arc<Self> {
+    Arc::default()
+  }
+
+  /// Counts what copying or moving `sources` into `into` will copy, for the progress.
+  pub fn count(&self, sources: Vec<String>, into: String, moving: bool) {
+    self.0.count(&paths(sources), Path::new(&into), moving);
+  }
+
+  /// Copies into the folder `into`: "name copy" in its own folder, "name 2" on a clash elsewhere.
+  pub fn copy_items(&self, sources: Vec<String>, into: String) -> Outcome {
+    outcome(ops::copy(&paths(sources), Path::new(&into), &self.0))
+  }
+
+  /// Moves into the folder `into`, keeping both on a clash; items already there are skipped.
+  pub fn move_items(&self, sources: Vec<String>, into: String) -> Outcome {
+    outcome(ops::move_items(&paths(sources), Path::new(&into), &self.0))
+  }
+
+  pub fn progress(&self) -> JobProgress {
+    use std::sync::atomic::Ordering::Relaxed;
+    JobProgress {
+      total: self.0.total.load(Relaxed),
+      copied: self.0.copied.load(Relaxed),
+      counted: self.0.counted.load(Relaxed),
+      current: self.0.current().map(|path| string(&path)),
+      cancelled: self.0.is_cancelled(),
+    }
+  }
+
+  pub fn cancel(&self) {
+    self.0.cancel();
+  }
 }
 
 /// A source whose name is taken in the destination: the UI asks whether to replace `existing`.
@@ -1017,6 +1060,7 @@ fn outcome(outcome: ops::Outcome) -> Outcome {
       })
       .collect(),
     error: outcome.error.map(|e| e.to_string()),
+    cancelled: outcome.cancelled,
   }
 }
 
@@ -1222,10 +1266,14 @@ mod tests {
     let (dir, listing) = listing();
     let root = dir.path().to_string_lossy().into_owned();
     let b = listing.paths(vec![3]);
-    let copied = copy_items(b.clone(), root.clone());
+    let job = FileJob::new();
+    job.count(b.clone(), root.clone(), false);
+    let copied = job.copy_items(b.clone(), root.clone());
     assert!(copied.error.is_none());
     assert!(copied.done[0].destination.ends_with("b copy.txt"));
-    let moved = move_items(b, format!("{root}/zdir"));
+    let progress = job.progress();
+    assert!(progress.counted && progress.total > 0 && progress.copied == progress.total);
+    let moved = job.move_items(b, format!("{root}/zdir"));
     let back = &moved.done[0];
     move_item_to(back.destination.clone(), back.source.clone()).unwrap();
     let folder = create_folder(root.clone()).unwrap();

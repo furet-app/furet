@@ -5,6 +5,8 @@
 mod attrs;
 pub mod batch_rename;
 pub mod contents;
+#[cfg(target_os = "macos")]
+mod copyfile;
 pub mod folder_sizes;
 pub mod fuzzy;
 pub mod jump;

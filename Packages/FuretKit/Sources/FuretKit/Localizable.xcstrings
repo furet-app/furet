@@ -471,6 +471,26 @@
         }
       }
     },
+    "Copying “%@”": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie de « %@ »"
+          }
+        }
+      }
+    },
+    "Copying “%@”: %@ of %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie de « %1$@ » : %2$@ sur %3$@"
+          }
+        }
+      }
+    },
     "Couldn't eject “%@”": {
       "localizations": {
         "fr": {
@@ -997,6 +1017,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Placer dans la corbeille"
+          }
+        }
+      }
+    },
+    "Moving “%@”": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacement de « %@ »"
+          }
+        }
+      }
+    },
+    "Moving “%@”: %@ of %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacement de « %1$@ » : %2$@ sur %3$@"
           }
         }
       }

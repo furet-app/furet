@@ -40,21 +40,41 @@ final class FileOperations {
     ClashAnswer(choice: .keepBoth, applyToAll: true)
   }
 
+  /// The copies and moves under way, for their progress.
+  private(set) var jobs: [Job] = []
+  var jobsDidChange: () -> Void = {}
+
+  struct Job {
+    let job: FileJob
+    let moving: Bool
+  }
+
   init(undoManager: UndoManager) {
     self.undoManager = undoManager
   }
 
   func copy(_ paths: [String], into dir: String) async {
-    await transfer(paths, into: dir, moving: false)
+    await transfer(paths, into: dir, moving: false, action: String(localized: "Copy", bundle: .module))
   }
 
   func move(_ paths: [String], into dir: String) async {
-    await transfer(paths, into: dir, moving: true)
+    await transfer(paths, into: dir, moving: true, action: String(localized: "Move", bundle: .module))
+  }
+
+  /// Copies each item next to itself as "name copy".
+  func duplicate(_ paths: [String]) async {
+    guard let dir = paths.first.map({ ($0 as NSString).deletingLastPathComponent }) else { return }
+    await transfer(paths, into: dir, moving: false, action: String(localized: "Duplicate", bundle: .module))
+  }
+
+  /// Cancels every copy and move under way: what they already did stays, and can be undone.
+  func cancelJobs() {
+    for job in jobs { job.job.cancel() }
   }
 
   /// A replaced item goes to the Trash just before the one replacing it lands, so a failure
   /// midway leaves the others in place, and undo puts it back.
-  private func transfer(_ paths: [String], into dir: String, moving: Bool) async {
+  private func transfer(_ paths: [String], into dir: String, moving: Bool, action: String) async {
     let found = await Task.detached { clashes(sources: paths, into: dir) }.value
     var replacing: [String: String] = [:]
     var answer: ClashAnswer?
@@ -67,10 +87,15 @@ final class FileOperations {
     }
     let trashItem = trashItem
     let replacements = replacing
+    let job = FileJob()
+    jobs.append(Job(job: job, moving: moving))
+    jobsDidChange()
     let result = await Task.detached { () -> (undo: [FileStep], done: [String], error: String?) in
       var undo: [FileStep] = []
       var done: [String] = []
+      job.count(sources: paths, into: dir, moving: moving)
       for path in paths {
+        if job.progress().cancelled { break }
         if let existing = replacements[path] {
           do {
             let landed = try trashItem(URL(fileURLWithPath: existing))
@@ -79,7 +104,7 @@ final class FileOperations {
             return (undo, done, error.localizedDescription)
           }
         }
-        let outcome = moving ? moveItems(sources: [path], into: dir) : copyItems(sources: [path], into: dir)
+        let outcome = moving ? job.moveItems(sources: [path], into: dir) : job.copyItems(sources: [path], into: dir)
         for transfer in outcome.done {
           undo.insert(
             moving ? .move(from: transfer.destination, to: transfer.source) : .trash(path: transfer.destination),
@@ -91,18 +116,11 @@ final class FileOperations {
       }
       return (undo, done, nil)
     }.value
-    register(
-      result.undo,
-      action: moving ? String(localized: "Move", bundle: .module) : String(localized: "Copy", bundle: .module))
+    jobs.removeAll { $0.job === job }
+    jobsDidChange()
+    register(result.undo, action: action)
     if let error = result.error { didFail(error) }
     didChange(result.done)
-  }
-
-  /// Copies each item next to itself as "name copy".
-  func duplicate(_ paths: [String]) async {
-    guard let dir = paths.first.map({ ($0 as NSString).deletingLastPathComponent }) else { return }
-    let outcome = await Task.detached { copyItems(sources: paths, into: dir) }.value
-    finish(outcome, action: String(localized: "Duplicate", bundle: .module)) { .trash(path: $0.destination) }
   }
 
   func trash(_ paths: [String]) async {
@@ -256,12 +274,6 @@ final class FileOperations {
   }
 
   // MARK: Undo
-
-  private func finish(_ outcome: Outcome, action: String, undo: (Transfer) -> FileStep) {
-    register(outcome.done.reversed().map(undo), action: action)
-    if let error = outcome.error { didFail(error) }
-    didChange(outcome.done.map(\.destination))
-  }
 
   /// Registers `steps` as the undo of what just happened; while undoing, that is the redo.
   private func register(_ steps: [FileStep], action: String) {

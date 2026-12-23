@@ -257,6 +257,8 @@
       var searchMode: String
       var searchDone: Bool?
       var status: String
+      /// The copies and moves under way, while the bottom bar shows them.
+      var transfer: String?
       /// The shown columns and their widths, then the visible width of the list.
       var columns: String
       /// With two panes: each one's folder, and the one in use (the others fields describe it).
@@ -325,6 +327,7 @@
         searchMode: "\(browser.searchMode)",
         searchDone: browser.search?.isDone,
         status: browser.statusLabel.stringValue,
+        transfer: browser.transferStatus.isHidden ? nil : browser.transferStatus.label.stringValue,
         columns: browser.table.tableColumns.filter { !$0.isHidden }
           .map { "\($0.identifier.rawValue) \(Int($0.width))" }.joined(separator: ", ")
           + " in \(Int(browser.scrollView.contentView.bounds.width))",
@@ -405,6 +408,8 @@
     /// window's responder chain instead.
     private func perform(_ item: NSMenuItem, named name: String) throws {
       guard NSApp.keyWindow == nil, let action = item.action else {
+        // A menu validates its items when it opens: until then `isEnabled` may be stale.
+        item.menu?.update()
         guard item.isEnabled else { throw ControlError(description: "\(name) is disabled") }
         item.menu.map { $0.performActionForItem(at: $0.index(of: item)) }
         return
