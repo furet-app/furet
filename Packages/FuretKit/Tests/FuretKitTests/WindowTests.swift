@@ -66,6 +66,12 @@ struct WindowTests {
 
     window.newWindowForTab(nil)
     #expect(app.windows.last?.showsPreview == true)
+
+    // The toolbar's inspector button.
+    let split = try #require(app.windows.last?.contentViewController as? NSSplitViewController)
+    split.toggleInspector(nil)
+    #expect(app.windows.last?.showsPreview == false)
+    #expect(try !store.showsPreview())
   }
 
   @Test func closingATabForgetsIt() throws {

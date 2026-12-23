@@ -257,6 +257,8 @@
       var searchMode: String
       var searchDone: Bool?
       var status: String
+      /// The shown columns and their widths, then the visible width of the list.
+      var columns: String
       /// With two panes: each one's folder, and the one in use (the others fields describe it).
       var panes: [String]?
       var activePane: Int?
@@ -323,6 +325,9 @@
         searchMode: "\(browser.searchMode)",
         searchDone: browser.search?.isDone,
         status: browser.statusLabel.stringValue,
+        columns: browser.table.tableColumns.filter { !$0.isHidden }
+          .map { "\($0.identifier.rawValue) \(Int($0.width))" }.joined(separator: ", ")
+          + " in \(Int(browser.scrollView.contentView.bounds.width))",
         panes: tab.panes.count > 1 ? tab.panes.map(\.currentDirectory) : nil,
         activePane: tab.panes.count > 1 ? tab.panes.firstIndex { $0 === browser } : nil,
         preview: tab.showsPreview ? tab.preview.shown : nil,

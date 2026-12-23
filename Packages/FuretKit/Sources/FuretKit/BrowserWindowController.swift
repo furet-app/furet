@@ -62,6 +62,7 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     let shows = (try? app.store.showsPreview()) ?? false
     previewItem.isCollapsed = !shows
     split.showsPreview = shows
+    split.togglePreview = { [weak self] in self?.togglePreview(nil) }
 
     let toolbar = NSToolbar(identifier: "Browser")
     toolbar.delegate = self
@@ -265,7 +266,10 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.toggleSidebar, .sidebarTrackingSeparator, .back, .forward, .flexibleSpace, .search]
+    [
+      .toggleSidebar, .sidebarTrackingSeparator, .back, .forward, .flexibleSpace, .search, .inspectorTrackingSeparator,
+      .toggleInspector,
+    ]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -306,6 +310,12 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
 /// the preview's state too, which the setting for new windows overrides.
 private final class BrowserSplitViewController: NSSplitViewController {
   var showsPreview: Bool?
+  /// The toolbar's inspector button toggles the preview as View > Show Preview does.
+  var togglePreview: (() -> Void)?
+
+  override func toggleInspector(_ sender: Any?) {
+    togglePreview?()
+  }
 
   override func viewWillAppear() {
     super.viewWillAppear()

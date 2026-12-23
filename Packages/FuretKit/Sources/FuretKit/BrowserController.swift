@@ -20,11 +20,21 @@ enum Column: String, CaseIterable {
     }
   }
 
+  /// Below it the list scrolls sideways instead: a column never shrinks out of sight.
+  var minWidth: CGFloat {
+    switch self {
+    case .name, .folder: 150
+    case .size: 60
+    case .modified, .added: 120
+    case .kind: 100
+    }
+  }
+
   var width: CGFloat {
     switch self {
     case .name: 380
     case .size: 90
-    case .modified, .added: 170
+    case .modified, .added: 150
     case .kind: 180
     case .folder: 260
     }
@@ -198,6 +208,7 @@ final class BrowserController: NSViewController {
     for column in Column.allCases {
       let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
       tableColumn.title = column.title
+      tableColumn.minWidth = column.minWidth
       tableColumn.width = column.width
       if column.sortKey != nil {
         tableColumn.sortDescriptorPrototype = NSSortDescriptor(
@@ -215,7 +226,7 @@ final class BrowserController: NSViewController {
     table.rowHeight = 24
     table.usesAlternatingRowBackgroundColors = true
     table.allowsMultipleSelection = true
-    table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
     table.sortDescriptors = [NSSortDescriptor(key: Column.name.rawValue, ascending: true)]
     table.dataSource = self
     table.delegate = self
