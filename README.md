@@ -27,7 +27,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-hero-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/readme-hero-light.png">
-    <img alt="Furet searching a Documents folder for inv 26, the sidebar beside it: a hundred invoices from every client folder, found as the query was typed" src=".github/assets/readme-hero-light.png" width="900">
+    <img alt="Furet's Go to Folder over a Documents folder: typing acme lists the Acme Studio folders opened most, the 2026 invoices first" src=".github/assets/readme-hero-light.png" width="900">
   </picture>
 </p>
 
@@ -40,14 +40,6 @@ Spotlight searches the whole Mac. Furet searches the folder in front of you and 
 - **Folders open in the list**: the arrow next to a folder shows what it holds without leaving the one you are in.
 - **Go to Folder learns where you go**: ⌘P (or ⇧⌘G, as in Finder), type part of a name, the folders you open most come first.
 - **What you expect from your Mac**: tabs, Quick Look and a preview of the selection at the side, Get Info, drag and drop, Compress, Share, Eject, and undo for file operations.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-go-to-folder-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset=".github/assets/readme-go-to-folder-light.png">
-    <img alt="Go to Folder: typing acme lists the Acme Studio folders opened most, the 2026 invoices first, over a Documents folder with Clients and Taxes open in the list" src=".github/assets/readme-go-to-folder-light.png" width="900">
-  </picture>
-</p>
 
 **Furet Pro** adds folder sizes in the list, two panes side by side, batch rename and search inside files.
 
