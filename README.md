@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://github.com/furet-app/furet/releases/latest"><img src="https://img.shields.io/github/v/release/furet-app/furet" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--MIT-blue" alt="License: FSL-1.1-MIT"></a>
-  <img src="https://img.shields.io/badge/macOS-15%2B-D9642B?logo=apple&logoColor=white" alt="macOS 15 or later">
+  <img src="https://img.shields.io/badge/macOS-15%2B-1C1D20?logo=apple&logoColor=white" alt="macOS 15 or later">
 </p>
 
 ---
