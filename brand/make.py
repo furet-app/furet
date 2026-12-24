@@ -13,16 +13,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BRAND = ROOT / "brand"
 ICON = ROOT / "Apps/macOS/Furet.icon/Assets"
+WEBSITE = ROOT / "website"
 
-CINNAMON = "#D9642B"
-CINNAMON_LIGHT = "#EC7A3E"
-CINNAMON_DEEP = "#C9531C"
-INK = "#2A2421"
-NIGHT_LIGHT = "#2E2925"
-NIGHT = "#191614"
-NIGHT_CINNAMON = "#F07A3C"
+GRAPHITE_LIGHT = "#3E4146"
+GRAPHITE = "#1C1D20"
+YELLOW = "#FFD04A"
+INK = "#1C1D20"
+NIGHT_LIGHT = "#2C2E31"
+NIGHT = "#161718"
+NIGHT_YELLOW = "#F5C33B"
+NIGHT_ROWS = "#D5D8DC"
 # The plain rows show the tile through them; the found row is solid.
 ROWS_ON_TILE = 0.55
+NIGHT_ROWS_ON_TILE = 0.45
 
 
 def bar(x, y, w, h):
@@ -83,11 +86,11 @@ def tile(top, bottom, inner, scale=0.78):
 
 
 def light_tile(inner, scale=0.78):
-    return tile(CINNAMON_LIGHT, CINNAMON_DEEP, inner, scale)
+    return tile(GRAPHITE_LIGHT, GRAPHITE, inner, scale)
 
 
 def light_symbol(small=False):
-    return symbol("#FFFFFF", "#FFFFFF", small, ROWS_ON_TILE)
+    return symbol("#FFFFFF", YELLOW, small, ROWS_ON_TILE)
 
 
 # Wordmark: "furet" in Gabarito Bold, outlined into brand/wordmark.path (font units, baseline 0).
@@ -141,8 +144,8 @@ def fills(light, dark):
 
 
 def icon_json():
-    """Icon Composer's description: a cinnamon tile, translucent rows, the found row solid in front.
-    In dark mode the tile goes dark and the rows take the cinnamon."""
+    """Icon Composer's description: a graphite tile, translucent rows, the found row solid yellow in front.
+    In dark mode the tile goes darker and the rows dim."""
     down = {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}}
     group = lambda name, light, dark, shadow: {
         "layers": [{"fill-specializations": fills(light, dark), "glass": True, "image-name": f"{name}.svg", "name": name}],
@@ -151,12 +154,12 @@ def icon_json():
     }
     return {
         "fill-specializations": [
-            {"value": {"linear-gradient": [srgb(CINNAMON_LIGHT), srgb(CINNAMON_DEEP)], "orientation": down}},
+            {"value": {"linear-gradient": [srgb(GRAPHITE_LIGHT), srgb(GRAPHITE)], "orientation": down}},
             {"appearance": "dark", "value": {"linear-gradient": [srgb(NIGHT_LIGHT), srgb(NIGHT)], "orientation": down}},
         ],
         "groups": [
-            group("found", ("#FFFFFF",), (NIGHT_CINNAMON,), 0.5),
-            group("rows", ("#FFFFFF", ROWS_ON_TILE), (NIGHT_CINNAMON, 0.5), 0.25),
+            group("found", (YELLOW,), (NIGHT_YELLOW,), 0.5),
+            group("rows", ("#FFFFFF", ROWS_ON_TILE), (NIGHT_ROWS, NIGHT_ROWS_ON_TILE), 0.25),
         ],
         "supported-platforms": {"squares": ["macOS"]},
     }
@@ -169,16 +172,19 @@ def write(path, text):
 
 
 def main():
-    write(BRAND / "furet-symbol.svg", svg((256, 256), symbol(CINNAMON, CINNAMON, rows_opacity=0.4), "Furet"))
+    write(BRAND / "furet-symbol.svg", svg((256, 256), symbol(INK, INK, rows_opacity=0.4), "Furet"))
     write(BRAND / "furet-symbol-black.svg", svg((256, 256), symbol("#000", "#000"), "Furet"))
     write(BRAND / "furet-symbol-white.svg", svg((256, 256), symbol("#fff", "#fff"), "Furet"))
     write(BRAND / "furet-icon.svg", svg((256, 256), light_tile(light_symbol()), "Furet"))
-    write(BRAND / "furet-icon-dark.svg", svg((256, 256), tile(NIGHT_LIGHT, NIGHT, symbol(NIGHT_CINNAMON, NIGHT_CINNAMON, rows_opacity=0.5)), "Furet"))
+    write(BRAND / "furet-icon-dark.svg", svg((256, 256), tile(NIGHT_LIGHT, NIGHT, symbol(NIGHT_ROWS, NIGHT_YELLOW, rows_opacity=NIGHT_ROWS_ON_TILE)), "Furet"))
     write(BRAND / "furet-icon-small.svg", svg((256, 256), light_tile(light_symbol(small=True), 0.86), "Furet"))
     write(BRAND / "furet-wordmark.svg", svg(WORDMARK_SIZE, wordmark(INK), "Furet"))
     write(BRAND / "furet-wordmark-white.svg", svg(WORDMARK_SIZE, wordmark("#fff"), "Furet"))
     write(BRAND / "furet-logo.svg", svg((LOCKUP_WIDTH, 256), lockup(INK), "Furet"))
     write(BRAND / "furet-logo-white.svg", svg((LOCKUP_WIDTH, 256), lockup("#fff"), "Furet"))
+    for name in ("furet-icon.svg", "furet-logo.svg", "furet-logo-white.svg"):
+        write(WEBSITE / "src/assets" / name, (BRAND / name).read_text())
+    write(WEBSITE / "public/favicon.svg", (BRAND / "furet-icon-small.svg").read_text())
     rows = f'<path fill="#000" d="{rows_path(ROWS)}"/>'
     found = f'<path fill="#000" fill-rule="evenodd" d="{found_path(FOUND, EYES)}"/>'
     write(ICON / "rows.svg", icon_layer(rows))

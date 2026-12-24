@@ -1,30 +1,30 @@
 @import 'tailwindcss';
 
-/* The logo's palette, brand/README.md, following the system's appearance. Cinnamon marks what was found, and nothing else. */
+/* The logo's palette, brand/README.md, following the system's appearance. Yellow marks what was found, and nothing else. */
 :root {
   color-scheme: light dark;
   --page: white;
-  --ink: #2a2421;
+  --ink: #1c1d20;
   --ink-strong: black;
-  --muted: #6b615a;
-  --paper: #f5f2ee;
-  --stone: #dbd4cc;
-  --cinnamon: #d9642b;
-  /* Cinnamon dark enough for white text on it. */
-  --cinnamon-deep: #b54e1c;
-  --shadow: 42 36 33;
-  --ring: rgb(42 36 33 / 0.14);
+  --muted: #5f636a;
+  --paper: #f3f4f6;
+  --stone: #d6d9de;
+  --yellow: #ffd04a;
+  /* Text on yellow, in both appearances. */
+  --on-yellow: #1c1d20;
+  --shadow: 28 29 32;
+  --ring: rgb(28 29 32 / 0.14);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #181513;
-    --ink: #f1ece7;
+    --page: #141517;
+    --ink: #eceef1;
     --ink-strong: white;
-    --muted: #a49a92;
-    --paper: #221e1b;
-    --stone: #3d3632;
-    --cinnamon: #f07a3c;
+    --muted: #9a9fa7;
+    --paper: #1d1f22;
+    --stone: #36393e;
+    --yellow: #f5c33b;
     --shadow: 0 0 0;
     --ring: rgb(255 255 255 / 0.12);
   }
@@ -36,8 +36,8 @@
   --color-muted: var(--muted);
   --color-paper: var(--paper);
   --color-stone: var(--stone);
-  --color-cinnamon: var(--cinnamon);
-  --color-cinnamon-deep: var(--cinnamon-deep);
+  --color-yellow: var(--yellow);
+  --color-on-yellow: var(--on-yellow);
 }
 
 @theme {
@@ -76,7 +76,7 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--color-cinnamon) 30%, var(--color-page));
+    background: color-mix(in srgb, var(--color-yellow) 30%, var(--color-page));
   }
 
   :focus-visible {
