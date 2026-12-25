@@ -12,6 +12,8 @@ enum FileStep: Equatable {
   case rename(path: String, to: String)
   case renameAll(paths: [String], to: [String])
   case trash(path: String)
+  /// Gives each item the Finder tags of the same index.
+  case tags(paths: [String], names: [[String]])
 }
 
 /// What to do with an item whose name is taken where it goes, and whether for every such item.
@@ -190,6 +192,58 @@ final class FileOperations {
     }
   }
 
+  /// Puts the Finder tag of `color` on the items, or takes their tags of that color off them, in one
+  /// undo step. A tag goes on under the name the user gives that color.
+  func setTag(_ color: UInt8, on: Bool, for paths: [String]) async {
+    let (name, originals) = (Tags.name(color), paths)
+    let result = await Task.detached { () -> (undo: [FileStep], changed: [String], error: String?) in
+      var (paths, names) = ([String](), [[String]]())
+      for path in originals {
+        let tags = itemTags(path: path)
+        guard tags.contains(where: { $0.color == color }) != on else { continue }
+        paths.append(path)
+        names.append(on ? tags.map(\.name) + [name] : tags.filter { $0.color != color }.map(\.name))
+      }
+      do {
+        let before = try Self.setTags(names, of: paths)
+        return ([.tags(paths: paths, names: before)], paths, nil)
+      } catch let error as TagError {
+        let done = Array(paths.prefix(error.done.count))
+        return (done.isEmpty ? [] : [.tags(paths: done, names: error.done)], done, error.message)
+      } catch {
+        return ([], [], error.localizedDescription)
+      }
+    }.value
+    register(result.undo, action: String(localized: "Change Tags", bundle: .module))
+    if let error = result.error { didFail(error) }
+    // The selection stays as it was, items left unchanged included.
+    if !result.changed.isEmpty { didChange(paths) }
+  }
+
+  private struct TagError: LocalizedError {
+    /// The tags of the items changed before the failure, as they were.
+    let done: [[String]]
+    let message: String
+    var errorDescription: String? { message }
+  }
+
+  /// Sets each item's tags and returns those it had. Stops at the first failure, with a `TagError`.
+  nonisolated private static func setTags(_ names: [[String]], of paths: [String]) throws -> [[String]] {
+    var before: [[String]] = []
+    for (path, names) in Swift.zip(paths, names) {
+      let url = URL(fileURLWithPath: path)
+      let old = (try? url.resourceValues(forKeys: [.tagNamesKey]))?.tagNames ?? []
+      do {
+        // URLResourceValues sets tags from macOS 26 only.
+        try (url as NSURL).setResourceValue(names, forKey: .tagNamesKey)
+      } catch {
+        throw TagError(done: before, message: error.localizedDescription)
+      }
+      before.append(old)
+    }
+    return before
+  }
+
   /// Finder aliases ("name alias"), which follow the original when it moves.
   func makeAliases(_ paths: [String], into dir: String) {
     var undo: [FileStep] = []
@@ -278,12 +332,22 @@ final class FileOperations {
   /// Registers `steps` as the undo of what just happened; while undoing, that is the redo.
   private func register(_ steps: [FileStep], action: String) {
     guard !steps.isEmpty else { return }
-    // An explicit group outside undo and redo, so the action is complete whatever the run loop does.
-    let grouped = undoManager.groupingLevel == 0
-    if grouped { undoManager.beginUndoGrouping() }
+    guard undoManager.groupingLevel == 0 else {
+      // Inside undo, redo or the group of the event that did the work: it belongs there.
+      undoManager.registerUndo(withTarget: self) { operations in operations.replay(steps, action: action) }
+      undoManager.setActionName(action)
+      return
+    }
+    // An explicit group, as the work finished after the event that started it. Grouping by event
+    // would open one more around it, which stays open until the next event and takes in the next
+    // operations to finish.
+    let byEvent = undoManager.groupsByEvent
+    undoManager.groupsByEvent = false
+    undoManager.beginUndoGrouping()
     undoManager.registerUndo(withTarget: self) { operations in operations.replay(steps, action: action) }
     undoManager.setActionName(action)
-    if grouped { undoManager.endUndoGrouping() }
+    undoManager.endUndoGrouping()
+    undoManager.groupsByEvent = byEvent
   }
 
   /// Undo and redo run synchronously: AppKit expects the inverse registered before they return.
@@ -292,9 +356,9 @@ final class FileOperations {
     var touched: [String] = []
     for step in steps {
       do {
-        let (undo, path) = try apply(step)
+        let (undo, paths) = try apply(step)
         inverse.insert(undo, at: 0)
-        if let path { touched.append(path) }
+        touched += paths
       } catch {
         didFail(Self.message(error))
         break
@@ -304,20 +368,23 @@ final class FileOperations {
     didChange(touched)
   }
 
-  private func apply(_ step: FileStep) throws -> (undo: FileStep, result: String?) {
+  private func apply(_ step: FileStep) throws -> (undo: FileStep, result: [String]) {
     switch step {
     case .move(let from, let to):
       try moveItemTo(source: from, destination: to)
-      return (.move(from: to, to: from), to)
+      return (.move(from: to, to: from), [to])
     case .rename(let path, let name):
       let renamed = try renameItem(path: path, newName: name)
-      return (.rename(path: renamed, to: (path as NSString).lastPathComponent), renamed)
+      return (.rename(path: renamed, to: (path as NSString).lastPathComponent), [renamed])
     case .renameAll(let paths, let names):
       let renamed = try renameItems(paths: paths, names: names)
-      return (.renameAll(paths: renamed, to: paths.map { ($0 as NSString).lastPathComponent }), renamed.first)
+      return (.renameAll(paths: renamed, to: paths.map { ($0 as NSString).lastPathComponent }), renamed)
+    case .tags(let paths, let names):
+      let before = try Self.setTags(names, of: paths)
+      return (.tags(paths: paths, names: before), paths)
     case .trash(let path):
       let landed = try trashItem(URL(fileURLWithPath: path))
-      return (.move(from: landed.path, to: path), nil)
+      return (.move(from: landed.path, to: path), [])
     }
   }
 

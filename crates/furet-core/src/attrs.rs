@@ -44,6 +44,7 @@ unsafe extern "C" {
 const ATTR_CMN_NAME: u32 = 0x0000_0001;
 const ATTR_CMN_OBJTYPE: u32 = 0x0000_0008;
 const ATTR_CMN_MODTIME: u32 = 0x0000_0400;
+const ATTR_CMN_FNDRINFO: u32 = 0x0000_4000;
 const ATTR_CMN_ADDEDTIME: u32 = 0x1000_0000;
 const ATTR_CMN_ERROR: u32 = 0x2000_0000;
 const ATTR_CMN_RETURNED_ATTRS: u32 = 0x8000_0000;
@@ -70,7 +71,13 @@ pub(crate) fn read_dir(path: &Path, options: ListOptions) -> Option<Vec<Entry>> 
   }
   let dir = File::open(path).ok()?;
   let mut list = AttrList::new(
-    ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_ERROR | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ADDEDTIME,
+    ATTR_CMN_RETURNED_ATTRS
+      | ATTR_CMN_NAME
+      | ATTR_CMN_ERROR
+      | ATTR_CMN_OBJTYPE
+      | ATTR_CMN_MODTIME
+      | ATTR_CMN_FNDRINFO
+      | ATTR_CMN_ADDEDTIME,
     ATTR_DIR_MOUNTSTATUS,
     ATTR_FILE_DATALENGTH,
   );
@@ -120,12 +127,12 @@ pub(crate) fn read_dir(path: &Path, options: ListOptions) -> Option<Vec<Entry>> 
 pub(crate) fn entry_at(path: &Path) -> Option<Entry> {
   let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
   let mut list = AttrList::new(
-    ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ADDEDTIME,
+    ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FNDRINFO | ATTR_CMN_ADDEDTIME,
     0,
     ATTR_FILE_DATALENGTH,
   );
-  // The length, the returned attributes, the type, two timespecs and the size.
-  let mut buf = [0u8; 4 + 20 + 4 + 16 + 16 + 8];
+  // The length, the returned attributes, the type, a timespec, the Finder info, a timespec, the size.
+  let mut buf = [0u8; 4 + 20 + 4 + 16 + 32 + 16 + 8];
   let read = unsafe {
     getattrlist(
       c_path.as_ptr(),
@@ -149,6 +156,8 @@ struct Attrs {
   added: Option<SystemTime>,
   size: u64,
   mount_point: bool,
+  /// The Finder color of the item's last colored tag, 0 without one.
+  label: u8,
 }
 
 /// One item's record: its fields follow in the order of their bits, those not returned left out.
@@ -189,6 +198,12 @@ fn parse(record: &[u8]) -> Option<Attrs> {
     modified = time_at(record, at);
     at += 16;
   }
+  let mut label = 0;
+  if common & ATTR_CMN_FNDRINFO != 0 {
+    // Big-endian Finder flags, 8 bytes in, for files and folders alike.
+    label = (record[at + 9] >> 1) & 0b111;
+    at += 32;
+  }
   let mut added = None;
   if common & ATTR_CMN_ADDEDTIME != 0 {
     added = time_at(record, at);
@@ -210,6 +225,7 @@ fn parse(record: &[u8]) -> Option<Attrs> {
     added,
     size,
     mount_point,
+    label,
   })
 }
 
@@ -224,6 +240,12 @@ fn entry(path: PathBuf, name: String, attrs: Attrs) -> Entry {
   }
   Entry {
     extension: extension(&name),
+    // Finder notes a color only for items with a colored tag: the others are never read.
+    tag_colors: if attrs.label == 0 {
+      Vec::new()
+    } else {
+      crate::tags::colors(&path)
+    },
     name,
     path,
     kind: attrs.kind,

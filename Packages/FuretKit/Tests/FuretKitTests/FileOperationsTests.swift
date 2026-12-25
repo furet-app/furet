@@ -1,4 +1,5 @@
 import Foundation
+import FuretCore
 import Testing
 
 @testable import FuretKit
@@ -225,6 +226,35 @@ struct FileOperationsTests {
     await operations.move([folder.path + "/a.txt", folder.path + "/b.txt"], into: folder.path + "/dest")
     #expect(exists("a.txt") && exists("b.txt") && !exists("dest/a.txt"))
     #expect(changes.failures.isEmpty && !undo.canUndo)
+  }
+
+  @Test func tagsGoOnAndOffByColorAndUndoInOneStep() async throws {
+    let (a, b) = (folder.path + "/a.txt", folder.path + "/b.txt")
+    let colors = { (path: String) in itemTags(path: path).map(\.color) }
+    await operations.setTag(6, on: true, for: [a, b])
+    await operations.setTag(4, on: true, for: [a])
+    #expect(colors(a) == [6, 4] && colors(b) == [6])
+    #expect(itemTags(path: a).first?.name == Tags.name(6))
+
+    await operations.setTag(6, on: false, for: [a, b])
+    #expect(colors(a) == [4] && colors(b).isEmpty)
+    #expect(undo.undoActionName == "Change Tags")
+    #expect(changes.selected.last == [a, b])
+
+    undo.undo()
+    #expect(colors(a) == [6, 4] && colors(b) == [6])
+    #expect(changes.selected.last == [a, b])
+    undo.redo()
+    #expect(colors(a) == [4] && colors(b).isEmpty)
+  }
+
+  @Test func operationsFinishingWithoutAnEventBetweenUndoOneByOne() async throws {
+    #expect(undo.groupsByEvent)
+    await operations.copy([folder.path + "/a.txt"], into: folder.path + "/dest")
+    await operations.copy([folder.path + "/b.txt"], into: folder.path + "/dest")
+    #expect(undo.groupingLevel == 0)
+    undo.undo()
+    #expect(exists("dest/a.txt") && !exists("dest/b.txt"))
   }
 
   @Test func partialFailureKeepsWhatWasDone() async throws {

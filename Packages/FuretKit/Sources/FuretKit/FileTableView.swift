@@ -58,6 +58,9 @@ final class FileCell: NSTableCellView {
   let disclosure: NSButton?
   private var depth = 0
   private var reservesDisclosure = true
+  /// The Finder tags' dots after the name, made for the first cell that shows some.
+  private var tagDots: NSImageView?
+  private var tagColors = Data()
 
   init(identifier: NSUserInterfaceItemIdentifier, withIcon: Bool, alignment: NSTextAlignment) {
     if withIcon {
@@ -105,6 +108,22 @@ final class FileCell: NSTableCellView {
     }
   }
 
+  /// The colors of the item's Finder tags, as dots after its name.
+  func showTags(_ colors: Data) {
+    // With tags, a new name moves the dots: lay out again.
+    guard colors != tagColors || !colors.isEmpty else { return }
+    tagColors = colors
+    if !colors.isEmpty && tagDots == nil {
+      let dots = NSImageView()
+      dots.imageScaling = .scaleNone
+      addSubview(dots)
+      tagDots = dots
+    }
+    tagDots?.image = colors.isEmpty ? nil : Tags.dots(Array(colors))
+    tagDots?.isHidden = colors.isEmpty
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     var x: CGFloat = 4
@@ -117,11 +136,13 @@ final class FileCell: NSTableCellView {
       icon.frame = NSRect(x: x + 2, y: (bounds.height - Self.iconSize) / 2, width: Self.iconSize, height: Self.iconSize)
       x = icon.frame.maxX + 6
     }
-    textField?.frame = NSRect(
-      x: x,
-      y: (bounds.height - Self.textHeight) / 2,
-      width: max(0, bounds.width - x - 4),
-      height: Self.textHeight
-    )
+    var width = max(0, bounds.width - x - 4)
+    if let dots = tagDots, !dots.isHidden, let size = dots.image?.size {
+      // Right after the name, which gives up room for them when the column is narrow.
+      let natural = ceil(textField?.cell?.cellSize.width ?? 0)
+      width = min(natural, max(0, width - size.width - 4))
+      dots.frame = NSRect(origin: NSPoint(x: x + width + 3, y: (bounds.height - size.height) / 2), size: size)
+    }
+    textField?.frame = NSRect(x: x, y: (bounds.height - Self.textHeight) / 2, width: width, height: Self.textHeight)
   }
 }

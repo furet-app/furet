@@ -53,6 +53,8 @@ pub struct Row {
   pub expanded: bool,
   /// What a folder holds, once measured (Furet Pro).
   pub folder_size: Option<u64>,
+  /// The colors of its Finder tags, as Finder label numbers: 1 gray to 7 orange.
+  pub tag_colors: Vec<u8>,
 }
 
 /// A recursive expansion stops adding folders past this many new rows.
@@ -953,6 +955,31 @@ pub fn clashes(sources: Vec<String>, into: String) -> Vec<Clash> {
     .collect()
 }
 
+/// A Finder tag: its name, and its color as a Finder label number, 0 for none.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Tag {
+  pub name: String,
+  pub color: u8,
+}
+
+/// The item's Finder tags, in their order (macOS only).
+#[uniffi::export]
+pub fn item_tags(path: String) -> Vec<Tag> {
+  #[cfg(target_os = "macos")]
+  return furet_core::tags::read(Path::new(&path))
+    .into_iter()
+    .map(|tag| Tag {
+      name: tag.name,
+      color: tag.color,
+    })
+    .collect();
+  #[cfg(not(target_os = "macos"))]
+  {
+    let _ = path;
+    Vec::new()
+  }
+}
+
 /// Moves one item to an exact free path: undoes a move.
 #[uniffi::export]
 pub fn move_item_to(source: String, destination: String) -> Result<(), FuretError> {
@@ -1119,6 +1146,7 @@ fn row(e: &Entry, depth: u32, expanded: bool) -> Row {
     folder_size: None,
     modified: seconds(e.modified),
     added: seconds(e.added),
+    tag_colors: e.tag_colors.clone(),
   }
 }
 

@@ -48,6 +48,9 @@ public enum MainMenu {
     file.addItem(item("Quick Look", #selector(BrowserController.quickLook(_:)), "y"))
     file.addItem(item("Share…", #selector(BrowserController.share(_:))))
     file.addItem(item("Reveal in Finder", #selector(BrowserController.revealInFinder(_:)), "r"))
+    let tags = file.addItem(withTitle: String(localized: "Tags", bundle: .module), action: nil, keyEquivalent: "")
+    tags.submenu = NSMenu()
+    tags.submenu?.delegate = TagsMenuDelegate.shared
     file.addItem(.separator())
     file.addItem(item("Move to Trash", #selector(BrowserController.moveToTrash(_:)), "\u{8}"))
     file.addItem(item("Eject", #selector(BrowserController.eject(_:)), "e"))

@@ -15,6 +15,8 @@ pub mod ops;
 pub mod search;
 pub mod size;
 pub mod store;
+#[cfg(target_os = "macos")]
+pub mod tags;
 
 use std::cmp::Ordering;
 use std::fs;
@@ -24,6 +26,8 @@ use std::time::SystemTime;
 
 #[cfg(target_os = "macos")]
 use attrs::added;
+#[cfg(target_os = "macos")]
+use tags::colors as tag_colors;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
@@ -43,6 +47,8 @@ pub struct Entry {
   pub added: Option<SystemTime>,
   /// Lowercased, empty when there is none: computed once for sorting by kind.
   pub extension: String,
+  /// The colors of its Finder tags, as Finder label numbers (macOS only).
+  pub tag_colors: Vec<u8>,
 }
 
 impl Entry {
@@ -160,6 +166,7 @@ fn entry(name: String, path: PathBuf, file_type: fs::FileType, metadata: &fs::Me
   Entry {
     extension: extension(&name),
     added: added(&path),
+    tag_colors: tag_colors(&path),
     name,
     path,
     kind,
@@ -171,6 +178,11 @@ fn entry(name: String, path: PathBuf, file_type: fs::FileType, metadata: &fs::Me
 #[cfg(not(target_os = "macos"))]
 fn added(_: &Path) -> Option<SystemTime> {
   None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tag_colors(_: &Path) -> Vec<u8> {
+  Vec::new()
 }
 
 pub fn sort(entries: &mut [Entry], sort: Sort) {

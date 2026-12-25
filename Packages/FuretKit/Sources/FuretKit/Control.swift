@@ -72,10 +72,11 @@
     static let controlHelp = """
       state                  windows, tabs, Go to Folder and sheets, as JSON
       rows [count]           names in the current tab (default 50), "*" before selected ones,
-                             indented in expanded folders, which end with "/"
+                             indented in expanded folders, which end with "/", then their tags' colors
       go <path>              opens a folder in the current tab
       select [name]          selects a row by name, or nothing
-      menu <title|action>    runs a menu item, by its title or its action ("newWindowForTab:")
+      menu <title|action>    runs a menu item, by its title or its action ("newWindowForTab:"); a color
+                             of File > Tags toggles that tag on the selection
       press <name>           clicks the first button of the front window (or its sheet) whose identifier, accessibility
                              label or title is <name> ("Eject “Disk”"), like a click
       pick <item>            chooses <item> in the front window's pop-up button that has it
@@ -127,7 +128,10 @@
           browser.row(index).map { row in
             let indent = String(repeating: "  ", count: Int(row.depth))
             let size = row.kind == .dir && browser.sizes != nil ? "  " + browser.sizeText(row) : ""
+            let tags =
+              row.tagColors.isEmpty ? "" : "  tags " + row.tagColors.map { Tags.name($0) }.joined(separator: ", ")
             return (selected.contains(index) ? "* " : "  ") + indent + row.name + (row.expanded ? "/" : "") + size
+              + tags
           }
         }.joined(separator: "\n")
       case "go":
@@ -391,6 +395,7 @@
     private func performMenuItem(_ name: String) throws -> String {
       guard let menu = NSApp.mainMenu else { throw ControlError(description: "no menu") }
       func find(in menu: NSMenu) -> (NSMenu, Int)? {
+        menu.delegate?.menuNeedsUpdate?(menu)
         menu.update()
         for (index, item) in menu.items.enumerated() {
           if item.title == name || item.action.map(NSStringFromSelector) == name { return (menu, index) }

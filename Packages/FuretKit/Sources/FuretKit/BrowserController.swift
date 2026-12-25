@@ -591,6 +591,7 @@ final class BrowserController: NSViewController {
         reservesDisclosure: outline
       )
       cell.textField?.stringValue = entry.name
+      (cell as? FileCell)?.showTags(entry.tagColors)
       cell.imageView?.image = Icons.shared.icon(for: entry) { [weak cell] image in
         if cell?.objectValue as? String == entry.path { cell?.imageView?.image = image }
       }

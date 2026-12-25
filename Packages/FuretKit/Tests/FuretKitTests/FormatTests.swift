@@ -20,10 +20,10 @@ struct FormatTests {
   @Test func foldersOpenInFuretButPackagesDoNot() {
     let folder = Row(
       name: "src", path: "/tmp/src", kind: .dir, size: 0, modified: nil, added: nil, depth: 0, expanded: false,
-      folderSize: nil)
+      folderSize: nil, tagColors: Data())
     let app = Row(
       name: "Calculator.app", path: "/Applications/Calculator.app", kind: .dir, size: 0, modified: nil, added: nil,
-      depth: 0, expanded: false, folderSize: nil)
+      depth: 0, expanded: false, folderSize: nil, tagColors: Data())
     #expect(Format.isFolder(folder))
     #expect(!Format.isFolder(app))
     #expect(Format.kind(app) != Format.kind(folder))

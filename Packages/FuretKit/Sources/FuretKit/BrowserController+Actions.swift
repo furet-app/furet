@@ -387,12 +387,13 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     }
     let clicked = table.clickedRow
     let paths: [String]
+    let rows: IndexSet
     if clicked < 0 {
-      paths = []
+      (paths, rows) = ([], [])
     } else if table.selectedRowIndexes.contains(clicked) {
-      paths = selectedPaths
+      (paths, rows) = (selectedPaths, table.selectedRowIndexes)
     } else {
-      paths = row(clicked).map { [$0.path] } ?? []
+      (paths, rows) = (row(clicked).map { [$0.path] } ?? [], [clicked])
     }
 
     func add(_ title: String, _ action: Selector, key: String = "") {
@@ -444,6 +445,16 @@ extension BrowserController: NSMenuDelegate, NSTextFieldDelegate, NSUserInterfac
     menu.addItem(.separator())
     add(String(localized: "Move to Trash", bundle: .module), #selector(moveToTrash(_:)))
     if paths.allSatisfy(Volumes.isEjectable) { add(String(localized: "Eject", bundle: .module), #selector(eject(_:))) }
+    menu.addItem(.separator())
+    menu.addItem(tagPalette(for: paths, rows: rows))
+  }
+
+  /// The Finder tags' colors, checked for those the items at `rows` have.
+  func tagPalette(for paths: [String], rows: IndexSet) -> NSMenuItem {
+    let colors = rows.map { row($0).map { Array($0.tagColors) } ?? [] }
+    return Tags.paletteItem(for: colors) { [weak self] color, on in
+      Task { await self?.operations.setTag(color, on: on, for: paths) }
+    }
   }
 
   /// Apps that open the first item, its default app first.
