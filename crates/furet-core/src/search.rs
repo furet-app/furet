@@ -261,15 +261,8 @@ impl Search {
       hits: hits.iter().map(|h| h.0).collect(),
     });
     drop(last);
-    let order = |a: &(u32, u8, i32), b: &(u32, u8, i32)| {
-      let (ca, cb) = (&found[a.0 as usize], &found[b.0 as usize]);
-      a.1
-        .cmp(&b.1)
-        .then(b.2.cmp(&a.2))
-        .then((ca.path.len() - ca.name_at as usize).cmp(&(cb.path.len() - cb.name_at as usize)))
-        .then(ca.path.len().cmp(&cb.path.len()))
-        .then(ca.path.cmp(&cb.path))
-    };
+    let order =
+      |a: &(u32, u8, i32), b: &(u32, u8, i32)| compare((&found[a.0 as usize], a.2), (&found[b.0 as usize], b.2));
     if hits.len() > limit && limit > 0 {
       hits.select_nth_unstable_by(limit - 1, order);
       hits.truncate(limit);
@@ -280,6 +273,67 @@ impl Search {
       .map(|h| self.root.join(&*found[h.0 as usize].path))
       .collect();
     Matches { paths, total }
+  }
+}
+
+/// Best first: outside build output, higher score, shorter name, shorter path.
+fn compare((a, score_a): (&Candidate, i32), (b, score_b): (&Candidate, i32)) -> std::cmp::Ordering {
+  a.tier
+    .cmp(&b.tier)
+    .then(score_b.cmp(&score_a))
+    .then((a.path.len() - a.name_at as usize).cmp(&(b.path.len() - b.name_at as usize)))
+    .then(a.path.len().cmp(&b.path.len()))
+    .then(a.path.cmp(&b.path))
+}
+
+/// The `limit` best of `paths` under `root` for `query`, ranked like a search's matches: for
+/// items found another way (Spotlight). An empty query keeps them all, by name. Items outside
+/// `root`, and hidden ones unless `show_hidden`, are left out.
+pub fn rank_paths(root: &Path, paths: &[PathBuf], query: &str, limit: usize, show_hidden: bool) -> Matches {
+  let pattern = Pattern::new(query);
+  let mut hits: Vec<(Candidate, i32)> = paths
+    .iter()
+    .filter_map(|path| {
+      let relative = path.strip_prefix(root).ok()?.to_str()?;
+      let mut folders = relative.split('/').collect::<Vec<_>>();
+      let name = folders.pop().filter(|name| !name.is_empty())?;
+      if !show_hidden && (name.starts_with('.') || folders.iter().any(|f| f.starts_with('.'))) {
+        return None;
+      }
+      let candidate = Candidate {
+        name_at: (relative.len() - name.len()) as u32,
+        path: relative.into(),
+        tier: u8::from(folders.iter().any(|f| NOISE.contains(f))),
+        is_file: false,
+      };
+      let score = if pattern.is_empty() {
+        Some(0)
+      } else {
+        rank(&candidate, &pattern)
+      };
+      score.map(|score| (candidate, score))
+    })
+    .collect();
+  let total = hits.len();
+  let order = |(a, score_a): &(Candidate, i32), (b, score_b): &(Candidate, i32)| {
+    if pattern.is_empty() {
+      let (name_a, name_b) = (&a.path[a.name_at as usize..], &b.path[b.name_at as usize..]);
+      a.tier
+        .cmp(&b.tier)
+        .then(name_a.to_lowercase().cmp(&name_b.to_lowercase()))
+        .then(a.path.cmp(&b.path))
+    } else {
+      compare((a, *score_a), (b, *score_b))
+    }
+  };
+  if hits.len() > limit && limit > 0 {
+    hits.select_nth_unstable_by(limit - 1, order);
+    hits.truncate(limit);
+  }
+  hits.sort_unstable_by(order);
+  Matches {
+    paths: hits.iter().map(|(candidate, _)| root.join(&*candidate.path)).collect(),
+    total,
   }
 }
 
@@ -610,6 +664,44 @@ mod tests {
     search.cancel();
     search.wait();
     assert!(search.progress().done);
+  }
+
+  #[test]
+  fn ranks_paths_found_elsewhere_like_the_walk() {
+    let root = Path::new("/Users/me");
+    let paths: Vec<PathBuf> = [
+      "/Users/me/web/node_modules/pkg/notes.md",
+      "/Users/me/Documents/Notes.txt",
+      "/Users/me/Documents/archive.zip",
+      "/Users/me/.secret/notes.md",
+      "/Volumes/Disk/notes.md",
+      "/Users/me",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    let relative = |matches: Matches| -> Vec<String> {
+      matches
+        .paths
+        .iter()
+        .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned())
+        .collect()
+    };
+    assert_eq!(
+      relative(rank_paths(root, &paths, "", 10, false)),
+      [
+        "Documents/archive.zip",
+        "Documents/Notes.txt",
+        "web/node_modules/pkg/notes.md"
+      ]
+    );
+    assert_eq!(
+      relative(rank_paths(root, &paths, "notes", 10, false)),
+      ["Documents/Notes.txt", "web/node_modules/pkg/notes.md"]
+    );
+    assert_eq!(rank_paths(root, &paths, "notes", 10, true).total, 3);
+    let first = rank_paths(root, &paths, "", 1, false);
+    assert_eq!((first.paths.len(), first.total), (1, 3));
   }
 
   #[test]

@@ -5,11 +5,15 @@ enum SearchMode {
   case names, contents
 }
 
-/// A search under one folder: its walk in furet-core, which runs while the search lasts, and
-/// the query the table shows results for.
+/// A search under one folder, or the whole Mac for "/": the query the table shows results for,
+/// the walk in furet-core that names are matched against, which starts with the first query that
+/// needs it and runs while the search lasts, and Spotlight's items for `tag:` words.
 final class SearchSession {
-  let core: Search
   let scope: String
+  let showHidden: Bool
+  private(set) var core: Search?
+  /// The items with the query's tags, while it has some.
+  var tagSearch: TagSearch?
   /// Empty: the field is in use but the table shows the folder.
   var query = ""
   var mode = SearchMode.names
@@ -26,13 +30,24 @@ final class SearchSession {
 
   var showsResults: Bool { !query.isEmpty }
 
-  init(core: Search, scope: String) {
-    self.core = core
+  init(scope: String, showHidden: Bool) {
     self.scope = scope
+    self.showHidden = showHidden
   }
 
-  /// The walk, and the files being read for the query.
-  var isDone: Bool { progress.done && (mode == .names || contents == nil || contentProgress?.done == true) }
+  /// The walk, started now if it has not yet.
+  func walk() throws -> Search {
+    if let core { return core }
+    let core = try Search.start(root: scope, showHidden: showHidden)
+    self.core = core
+    return core
+  }
+
+  /// The walk, Spotlight's first pass, and the files being read for the query.
+  var isDone: Bool {
+    (core == nil || progress.done) && tagSearch?.isDone != false
+      && (mode == .names || contents == nil || contentProgress?.done == true)
+  }
 
   func status(selected: Int) -> String {
     var text =
@@ -50,7 +65,9 @@ final class SearchSession {
     if mode == .contents, !isDone {
       let read = Int(contentProgress?.read ?? 0)
       text += String(localized: ", searching (\(read) files read so far)", bundle: .module)
-    } else if !progress.done {
+    } else if let tagSearch {
+      if !tagSearch.isDone { text += String(localized: ", searching", bundle: .module) }
+    } else if core != nil, !progress.done {
       text += String(localized: ", searching (\(Int(progress.found)) items so far)", bundle: .module)
     }
     return text
@@ -113,11 +130,16 @@ extension BrowserController: NSSearchFieldDelegate {
   /// The placeholder says what the field searches.
   func updateSearchField() {
     guard let field = searchItem?.searchField else { return }
-    let name = FileManager.default.displayName(atPath: search?.scope ?? currentDirectory)
+    let scope = search?.scope ?? currentDirectory
+    let name = FileManager.default.displayName(atPath: scope)
     field.placeholderString =
-      searchMode == .contents
-      ? String(localized: "Search Contents of “\(name)”", bundle: .module)
-      : String(localized: "Search “\(name)”", bundle: .module)
+      if searchMode == .contents {
+        String(localized: "Search Contents of “\(name)”", bundle: .module)
+      } else if scope == "/" {
+        String(localized: "Search This Mac", bundle: .module)
+      } else {
+        String(localized: "Search “\(name)”", bundle: .module)
+      }
   }
 
   /// A trial over or a license gone: back to searching names.
@@ -134,29 +156,39 @@ extension BrowserController: NSSearchFieldDelegate {
   /// The walk starts with the first query and lasts until the browser leaves the folder.
   func setSearchQuery(_ query: String) async {
     let query = query.trimmingCharacters(in: .whitespaces)
+    let tags = searchMode == .names ? TagQuery(query).tags : []
+    // The whole Mac is searched for tags only: without them, the shown folder is searched again.
+    if let search, search.scope != currentDirectory, query.isEmpty || tags.isEmpty {
+      stop(search)
+      self.search = nil
+      updateSearchField()
+      if search.showsResults {
+        setColumn(.folder, shown: false)
+        await load(currentDirectory)
+        searchDidChange?()
+      }
+      if query.isEmpty { return }
+    }
     if query.isEmpty {
       guard let search, search.showsResults else { return }
       search.query = ""
       search.contents?.cancel()
       search.contents = nil
+      search.tagSearch?.stop()
+      search.tagSearch = nil
       search.generation += 1
       setColumn(.folder, shown: false)
-      await load(search.scope)
+      await load(currentDirectory)
+      searchDidChange?()
       return
     }
     let session: SearchSession
     if let search {
       session = search
     } else {
-      guard let dir = listing?.dir() else { return }
-      do {
-        session = SearchSession(core: try Search.start(root: dir, showHidden: showHidden), scope: dir)
-      } catch {
-        showError(FileOperations.message(error))
-        return
-      }
+      guard listing != nil else { return }
+      session = SearchSession(scope: currentDirectory, showHidden: showHidden)
       search = session
-      watch(session)
     }
     if !session.showsResults {
       session.sort = nil
@@ -167,13 +199,48 @@ extension BrowserController: NSSearchFieldDelegate {
     }
     session.query = query
     session.mode = searchMode
+    if tags.isEmpty {
+      session.tagSearch?.stop()
+      session.tagSearch = nil
+      do {
+        _ = try session.walk()
+      } catch {
+        showError(FileOperations.message(error))
+        return
+      }
+      watch(session)
+    } else if session.tagSearch?.tags != tags {
+      session.tagSearch?.stop()
+      let tagSearch = TagSearch(tags: tags, scope: session.scope)
+      tagSearch.didChange = { [weak self, weak session, weak tagSearch] in
+        guard let self, let session, let tagSearch, self.search === session, session.tagSearch === tagSearch
+        else { return }
+        Task {
+          await self.refreshResults()
+          self.updateStatus()
+        }
+      }
+      session.tagSearch = tagSearch
+    }
     if searchMode == .contents {
       readContents(session)
     } else {
       session.contents?.cancel()
       session.contents = nil
     }
+    searchDidChange?()
     await refreshResults(select: [], scrollToTop: true)
+  }
+
+  /// The items with the tag `name` on the whole Mac, as the sidebar's Tags show them. Clearing
+  /// the search goes back to the folder.
+  func searchTag(_ name: String) async {
+    endSearch()
+    search = SearchSession(scope: "/", showHidden: showHidden)
+    let query = TagQuery.token(name)
+    searchItem?.searchField.stringValue = query
+    updateSearchField()
+    await setSearchQuery(query)
   }
 
   /// Starts reading files for the query. The previous search, once complete, spares reading
@@ -181,7 +248,7 @@ extension BrowserController: NSSearchFieldDelegate {
   private func readContents(_ session: SearchSession) {
     let previous = session.contents
     do {
-      session.contents = try session.core.searchContents(text: session.query, previous: previous)
+      session.contents = try session.walk().searchContents(text: session.query, previous: previous)
     } catch {
       session.contents = nil
       showError(FileOperations.message(error))
@@ -198,12 +265,16 @@ extension BrowserController: NSSearchFieldDelegate {
     let (generation, query, sort, core, limit) = (
       session.generation, session.query, session.sort, session.core, Self.resultLimit
     )
-    let (mode, contents) = (session.mode, session.contents)
+    let (mode, contents, scope, showHidden) = (session.mode, session.contents, session.scope, session.showHidden)
+    let tagged = session.tagSearch?.paths
     let (results, total) = await Task.detached {
+      let none = { rankPaths(root: scope, paths: [], query: "", limit: 0, showHidden: showHidden) }
       let results =
-        switch mode {
-        case .names: core.results(query: query, limit: limit)
-        case .contents: contents?.results(limit: limit) ?? core.results(query: "", limit: 0)
+        switch (mode, tagged) {
+        case (.names, let tagged?):
+          rankPaths(root: scope, paths: tagged, query: TagQuery(query).text, limit: limit, showHidden: showHidden)
+        case (.names, nil): core?.results(query: query, limit: limit) ?? none()
+        case (.contents, _): contents?.results(limit: limit) ?? none()
         }
       let listing = sort.map { results.listing.sorted(key: $0.key, ascending: $0.ascending) } ?? results.listing
       return (listing, Int(results.total))
@@ -230,14 +301,20 @@ extension BrowserController: NSSearchFieldDelegate {
   /// Leaves the search: stops its walk and empties the field. The caller shows a folder.
   func endSearch() {
     guard let session = search else { return }
-    session.poll?.cancel()
-    session.core.cancel()
-    session.contents?.cancel()
+    stop(session)
     search = nil
     searchMode = .names
     updateSearchField()
     setColumn(.folder, shown: false)
     if let field = searchItem?.searchField, !field.stringValue.isEmpty { field.stringValue = "" }
+  }
+
+  /// Stops the search's walk, Spotlight and the files being read.
+  private func stop(_ session: SearchSession) {
+    session.poll?.cancel()
+    session.core?.cancel()
+    session.contents?.cancel()
+    session.tagSearch?.stop()
   }
 
   /// The path bar shows where the selected result is.
@@ -269,7 +346,7 @@ extension BrowserController: NSSearchFieldDelegate {
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(150))
         guard let self, let session, self.search === session else { return }
-        session.progress = session.core.progress()
+        session.progress = session.core?.progress() ?? session.progress
         session.contentProgress = session.contents?.progress()
         let now = (
           found: session.progress.found, contents: session.contents, matched: session.contentProgress?.matched ?? 0

@@ -201,6 +201,16 @@
         }
       }
     },
+    ", searching": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", recherche en cours"
+          }
+        }
+      }
+    },
     ", searching (%lld files read so far)": {
       "localizations": {
         "en": {
@@ -1337,6 +1347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher dans les noms"
+          }
+        }
+      }
+    },
+    "Search This Mac": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher sur ce Mac"
           }
         }
       }

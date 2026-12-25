@@ -58,6 +58,15 @@ enum Tags {
     return image
   }
 
+  /// A tag's color as the sidebar shows it, in the space of an icon.
+  static func circle(_ label: UInt8) -> NSImage {
+    NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+      color(label).setFill()
+      NSBezierPath(ovalIn: NSRect(x: rect.midX - 5.5, y: rect.midY - 5.5, width: 11, height: 11)).fill()
+      return true
+    }
+  }
+
   private static let diameter: CGFloat = 10
   private static let step: CGFloat = 6
   private static var dotsCache: [[UInt8]: NSImage] = [:]

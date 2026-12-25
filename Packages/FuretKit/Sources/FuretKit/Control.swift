@@ -74,6 +74,7 @@
       rows [count]           names in the current tab (default 50), "*" before selected ones,
                              indented in expanded folders, which end with "/", then their tags' colors
       go <path>              opens a folder in the current tab
+      sidebar <title>        picks a sidebar entry, like a click: a place, a disk or a tag
       select [name]          selects a row by name, or nothing
       menu <title|action>    runs a menu item, by its title or its action ("newWindowForTab:"); a color
                              of File > Tags toggles that tag on the selection
@@ -138,6 +139,14 @@
         let browser = try currentTab().browser
         await browser.navigate(to: (argument as NSString).expandingTildeInPath)
         return browser.history.current ?? ""
+      case "sidebar":
+        let sidebar = try currentTab().sidebar
+        let item = sidebar.sections.lazy.flatMap(\.children).first { $0.title == argument }
+        guard let item, case let row = sidebar.outline.row(forItem: item), row >= 0 else {
+          throw ControlError(description: "no sidebar entry named \(argument)")
+        }
+        sidebar.outline.selectRowIndexes([row], byExtendingSelection: false)
+        return "ok"
       case "select":
         let browser = try currentTab().browser
         guard !argument.isEmpty else {
@@ -247,7 +256,7 @@
 
     private struct Tab: Encodable {
       var folder: String
-      /// The sidebar's places and volumes, "⏏" after the ones it can eject.
+      /// The sidebar's places, volumes and tags, "⏏" after the ones it can eject.
       var sidebar: [String]
       var rows: Int
       /// Rows the table holds a view for, and the visible ones: a row shown without a view is blank.

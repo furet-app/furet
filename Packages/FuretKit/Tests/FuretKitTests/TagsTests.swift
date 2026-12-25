@@ -23,4 +23,28 @@ struct TagsTests {
     #expect(three.size.width > one.size.width && one.size.height == three.size.height)
     #expect(Tags.dots([6, 4, 2]) === three)
   }
+
+  @Test(arguments: [
+    ("tag:Red", ["Red"], ""),
+    ("report TAG:red  2024", ["red"], "report 2024"),
+    ("tag:\"Projet été\" tag:Blue notes", ["Projet été", "Blue"], "notes"),
+    ("tag:\"Projet", ["Projet"], ""),
+    ("tag: notes", [], "notes"),
+    ("hashtag:x", [], "hashtag:x"),
+  ])
+  func queriesSplitTheirTagsFromTheirWords(query: String, tags: [String], text: String) {
+    let parsed = TagQuery(query)
+    #expect(parsed.tags == tags && parsed.text == text)
+  }
+
+  @Test func aTagWithSpacesIsQuoted() {
+    #expect(TagQuery.token("Red") == "tag:Red")
+    #expect(TagQuery(TagQuery.token("Projet été")).tags == ["Projet été"])
+  }
+
+  @Test func resultsOfTheWholeMacShowTheirFolderFromHome() {
+    let home = NSHomeDirectory()
+    #expect(Format.folder(of: home + "/Documents/a.txt", under: "/") == "~/Documents")
+    #expect(Format.folder(of: "/Volumes/Disk/a.txt", under: "/") == "/Volumes/Disk")
+  }
 }

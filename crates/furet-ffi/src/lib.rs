@@ -465,6 +465,18 @@ impl Search {
   }
 }
 
+/// The `limit` best of `paths`, found by Spotlight, under `root` for `query`, ranked like a
+/// search's matches; all of them by name when `query` is empty.
+#[uniffi::export]
+pub fn rank_paths(root: String, paths: Vec<String>, query: String, limit: u32, show_hidden: bool) -> SearchResults {
+  let root = PathBuf::from(root);
+  let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+  SearchResults::new(
+    &root,
+    search::rank_paths(&root, &paths, &query, limit as usize, show_hidden),
+  )
+}
+
 impl SearchResults {
   fn new(root: &Path, matches: search::Matches) -> Self {
     let entries = matches

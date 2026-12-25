@@ -49,6 +49,8 @@ enum Format {
   /// Where a search result is: its folder under the searched one, or the searched one's name.
   static func folder(of path: String, under scope: String) -> String {
     let parent = (path as NSString).deletingLastPathComponent
+    // The whole Mac: where it is, from the home folder when inside it.
+    if scope == "/" { return (parent as NSString).abbreviatingWithTildeInPath }
     let prefix = scope.hasSuffix("/") ? scope : scope + "/"
     guard parent.hasPrefix(prefix) else { return FileManager.default.displayName(atPath: parent) }
     return String(parent.dropFirst(prefix.count))

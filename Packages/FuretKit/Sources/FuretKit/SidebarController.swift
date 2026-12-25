@@ -6,10 +6,12 @@ extension NSPasteboard.PasteboardType {
   static let favorite = NSPasteboard.PasteboardType("app.furet.favorite")
 }
 
-/// A sidebar entry: a section header, or a folder to open.
+/// A sidebar entry: a section header, a folder to open, or a Finder tag to search the Mac for.
 final class SidebarItem: NSObject {
   let title: String
   let path: String?
+  /// The color of a tag entry, whose name is the title.
+  let tag: UInt8?
   let image: NSImage?
   let children: [SidebarItem]
   let ejectable: Bool
@@ -17,6 +19,7 @@ final class SidebarItem: NSObject {
   init(section title: String, children: [SidebarItem]) {
     self.title = title
     self.path = nil
+    self.tag = nil
     self.image = nil
     self.children = children
     self.ejectable = false
@@ -25,22 +28,40 @@ final class SidebarItem: NSObject {
   init(title: String, path: String, image: NSImage?, ejectable: Bool = false) {
     self.title = title
     self.path = path
+    self.tag = nil
     self.image = image
     self.children = []
     self.ejectable = ejectable
   }
+
+  init(tag: UInt8) {
+    self.title = Tags.name(tag)
+    self.path = nil
+    self.tag = tag
+    self.image = Tags.circle(tag)
+    self.children = []
+    self.ejectable = false
+  }
+
+  var isHeader: Bool { path == nil && tag == nil }
 }
 
-/// Source list of favorite folders and mounted volumes. Folders dragged between favorites join
-/// them, favorites drag to a new place, and items dropped on a folder go into it, like Finder.
+/// Source list of favorite folders, mounted volumes and Finder's color tags. Folders dragged
+/// between favorites join them, favorites drag to a new place, items dropped on a folder go into
+/// it and items dropped on a tag get it, like Finder.
 final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
   let outline = NSOutlineView()
   private let store: Store
   private(set) var sections: [SidebarItem] = []
   private var current: String?
+  private var currentTag: String?
   private var selecting = false
   /// A folder was picked.
   var didSelect: ((String) -> Void)?
+  /// A tag was picked, by its name.
+  var didSelectTag: ((String) -> Void)?
+  /// Items dropped on a tag: they get it.
+  var tag: ((_ paths: [String], _ color: UInt8) -> Void)?
   /// Items dropped on a folder: move, copy or alias them into it.
   var drop: ((_ paths: [String], _ folder: String, _ operation: NSDragOperation) -> Void)?
 
@@ -84,6 +105,8 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     ] {
       center.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
     }
+    center.addObserver(
+      self, selector: #selector(volumesChanged), name: NSWorkspace.didChangeFileLabelsNotification, object: nil)
     NotificationCenter.default.addObserver(
       self, selector: #selector(volumesChanged), name: Favorites.didChange, object: nil)
     reloadSections()
@@ -120,16 +143,31 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     sections = [
       SidebarItem(section: String(localized: "Favorites", bundle: .module), children: favorites),
       SidebarItem(section: String(localized: "Locations", bundle: .module), children: volumes),
+      SidebarItem(section: String(localized: "Tags", bundle: .module), children: Tags.palette.map(SidebarItem.init)),
     ]
     outline.reloadData()
     for section in sections { outline.expandItem(section) }
-    if let current { highlight(current) }
+    if let currentTag {
+      highlight(tag: currentTag)
+    } else if let current {
+      highlight(current)
+    }
   }
 
   /// Selects the entry of `path`, or nothing when it is not in the sidebar.
   func highlight(_ path: String) {
     current = path
-    let item = sections.lazy.flatMap(\.children).first { $0.path == path }
+    currentTag = nil
+    select(sections.lazy.flatMap(\.children).first { $0.path == path })
+  }
+
+  /// Selects the tag named `name`, while the Mac is searched for it.
+  func highlight(tag name: String) {
+    currentTag = name
+    select(sections.lazy.flatMap(\.children).first { $0.tag != nil && $0.title.lowercased() == name.lowercased() })
+  }
+
+  private func select(_ item: SidebarItem?) {
     let row = item.map { outline.row(forItem: $0) } ?? -1
     selecting = true
     if row >= 0 {
@@ -155,16 +193,16 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   }
 
   func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
-    (item as? SidebarItem)?.path == nil
+    (item as? SidebarItem)?.isHeader == true
   }
 
   func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
-    (item as? SidebarItem)?.path != nil
+    (item as? SidebarItem)?.isHeader == false
   }
 
   func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
     guard let item = item as? SidebarItem else { return nil }
-    let isHeader = item.path == nil
+    let isHeader = item.isHeader
     let identifier = NSUserInterfaceItemIdentifier(isHeader ? "header" : item.ejectable ? "volume" : "place")
     let cell =
       outlineView.makeView(withIdentifier: identifier, owner: nil) as? NSTableCellView
@@ -177,10 +215,15 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
-    guard !selecting, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem, let path = item.path
-    else { return }
-    current = path
-    didSelect?(path)
+    guard !selecting, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem else { return }
+    if let path = item.path {
+      current = path
+      currentTag = nil
+      didSelect?(path)
+    } else if item.tag != nil {
+      currentTag = item.title
+      didSelectTag?(item.title)
+    }
   }
 
   // MARK: Drag and drop
@@ -203,6 +246,9 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     guard let favorites else { return [] }
     let target = item as? SidebarItem
     let moving = info.draggingPasteboard.string(forType: .favorite) != nil
+    if !moving, index == NSOutlineViewDropOnItemIndex, target?.tag != nil {
+      return DropRules.urls(info).isEmpty ? [] : .generic
+    }
     if !moving, index == NSOutlineViewDropOnItemIndex, let folder = target?.path {
       return DropRules.operation(for: info, into: folder)
     }
@@ -227,6 +273,10 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
       return true
     }
     let paths = DropRules.urls(info).map(\.path)
+    if index == NSOutlineViewDropOnItemIndex, let color = (item as? SidebarItem)?.tag {
+      tag?(paths, color)
+      return true
+    }
     if index == NSOutlineViewDropOnItemIndex, let folder = (item as? SidebarItem)?.path {
       let operation = DropRules.operation(for: info, into: folder)
       guard !operation.isEmpty else { return false }

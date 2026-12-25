@@ -84,6 +84,14 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     sidebar.drop = { [weak self] paths, folder, operation in
       self?.browser.drop(paths, into: folder, operation: operation)
     }
+    sidebar.didSelectTag = { [weak self] name in
+      guard let browser = self?.browser else { return }
+      Task { await browser.searchTag(name) }
+    }
+    sidebar.tag = { [weak self] paths, color in
+      guard let browser = self?.browser else { return }
+      Task { await browser.operations.setTag(color, on: true, for: paths) }
+    }
     configure(browser)
     browser.start(at: directory, launchTasks: launchTasks)
     if let second, app.pro.unlocked { addPane(at: second) }
@@ -112,6 +120,9 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
     }
     pane.selectionDidChange = { [weak self, weak pane] in
       if pane === self?.browser { self?.updatePreview() }
+    }
+    pane.searchDidChange = { [weak self, weak pane] in
+      if pane === self?.browser { self?.highlightInSidebar() }
     }
     pane.didReload = { [weak self, weak pane] in
       if pane === self?.browser, self?.showsPreview == true { self?.preview.refresh() }
@@ -142,12 +153,24 @@ final class BrowserWindowController: NSWindowController, NSToolbarDelegate, NSWi
 
   /// The sidebar, the search field, the toolbar and the title follow the pane in use.
   private func follow(_ path: String) {
-    sidebar.highlight(path)
-    let name = FileManager.default.displayName(atPath: path)
+    highlightInSidebar()
     browser.updateSearchField()
-    window?.title = name
     window?.representedURL = URL(fileURLWithPath: path)
     window?.toolbar?.validateVisibleItems()
+  }
+
+  /// The tag the pane searches the Mac for, or else the folder it shows: in the sidebar and the
+  /// title, like Finder.
+  private func highlightInSidebar() {
+    let query = browser.search.map { TagQuery($0.query) }
+    if browser.search?.scope == "/", browser.searchMode == .names, let query, query.tags.count == 1, query.text.isEmpty
+    {
+      sidebar.highlight(tag: query.tags[0])
+      window?.title = query.tags[0]
+    } else {
+      sidebar.highlight(browser.currentDirectory)
+      window?.title = FileManager.default.displayName(atPath: browser.currentDirectory)
+    }
   }
 
   private func activate(_ pane: BrowserController) {

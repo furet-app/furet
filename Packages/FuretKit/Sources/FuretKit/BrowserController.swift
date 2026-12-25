@@ -121,6 +121,8 @@ final class BrowserController: NSViewController {
 
   /// Follows every folder change: the window title, the sidebar and the toolbar.
   var didNavigate: ((String) -> Void)?
+  /// The search's query changed, or the search ended: the sidebar shows the tag searched for.
+  var searchDidChange: (() -> Void)?
   /// Opens a folder in a new tab of this window.
   var openInNewTab: ((String) -> Void)?
   /// Go to Folder, while it shows.

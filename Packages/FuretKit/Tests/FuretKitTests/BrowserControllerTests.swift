@@ -215,7 +215,7 @@ struct SearchTests {
   /// Types `query` once the walk is over, so results don't depend on its timing.
   private func search(_ browser: BrowserController, _ query: String) async {
     await browser.setSearchQuery(String(query.prefix(1)))
-    browser.search?.core.wait()
+    browser.search?.core?.wait()
     await browser.setSearchQuery(query)
   }
 
