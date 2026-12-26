@@ -24,7 +24,7 @@ packages:
     path: Packages/FuretKit
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: "2.11.0"
+    from: "2.11.1"
 
 targets:
   Furet:
